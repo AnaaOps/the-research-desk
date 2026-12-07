@@ -55,5 +55,10 @@ def score(res: dict[str, AgentResult]) -> Reliability:
             notes.append("News tone and price trend disagree.")
 
     total = round(0.3 * completeness + 0.3 * freshness + 0.2 * source_quality + 0.2 * consistency)
+    # Cap: a report missing agents can never look highly reliable
+    cap = round(20 + completeness * 0.8)   # 33 -> 46, 67 -> 74, 100 -> 100
+    if total > cap:
+        notes.append(f"Score capped at {cap} because some agents returned no data.")
+        total = cap
     return Reliability(score=total, freshness=freshness, completeness=completeness,
                        source_quality=source_quality, consistency=consistency, notes=notes)

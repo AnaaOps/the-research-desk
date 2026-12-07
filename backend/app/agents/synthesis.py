@@ -17,7 +17,17 @@ def _fallback(ticker: str, res: dict[str, AgentResult]) -> Memo:
     mk = (f"{ticker} last closed at {m.summary['last_close']} ({m.summary['change_6m_pct']}% over 6 months), "
           f"{m.summary['trend']}.") if m.ok else "Market data unavailable."
     nw = (f"Recent headline tone is {n.summary['overall_tone']} {n.summary['tally']}.") if n.ok else "News unavailable."
-    ec = "Macro indicators: " + ", ".join(f"{v['label']} {v['latest']}" for v in e.summary.values()) if e.ok else "Macro data unavailable."
+    if e.ok:
+        parts = []
+        for sid, v in e.summary.items():
+            if sid == "CPIAUCSL":
+                if "yoy_inflation_pct" in v:
+                    parts.append(f"inflation (CPI, year over year) {v['yoy_inflation_pct']}%")
+            else:
+                parts.append(f"{v['label']} {v['latest']}")
+        ec = "Macro indicators: " + ", ".join(parts)
+    else:
+        ec = "Macro data unavailable."
     dis = []
     if m.ok and n.ok and n.summary["overall_tone"] == "positive" and m.summary["change_6m_pct"] < 0:
         dis.append("News tone is positive while the 6-month price change is negative.")
