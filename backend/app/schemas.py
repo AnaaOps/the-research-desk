@@ -20,6 +20,7 @@ class AgentResult(BaseModel):
     summary: dict = {}          # structured findings
     sources: list[Source] = []
     errors: list[str] = []      # shown to user, never hidden
+    used_fallback: bool = False  # True if the primary source failed
 
 
 class Reliability(BaseModel):

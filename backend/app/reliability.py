@@ -44,6 +44,10 @@ def score(res: dict[str, AgentResult]) -> Reliability:
     srcs = [s for a in ok for s in a.sources]
     trusted = sum(any(t in (s.name + (s.url or "")).lower() for t in TRUSTED) for s in srcs)
     source_quality = round(trusted / len(srcs) * 100) if srcs else 0
+    for a in ok:
+        if a.used_fallback:
+            source_quality = max(0, source_quality - 10)
+            notes.append(f"{a.agent}: primary source failed, used fallback (lower confidence).")
 
     # consistency: start at 100, deduct for conflicts
     consistency = 100
