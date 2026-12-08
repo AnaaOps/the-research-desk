@@ -5,7 +5,7 @@ const STATUS_TEXT = { idle: "Ready", pending: "Waiting", running: "Working", don
 const EXAMPLES = [["AAPL", "Apple"], ["MSFT", "Microsoft"], ["GOOGL", "Alphabet"], ["TSLA", "Tesla"],
                   ["RELIANCE.NS", "Reliance"], ["TCS.NS", "TCS"]];
 const RANGES = [["1M", 22], ["3M", 66], ["6M", Infinity]];
-const NAV_ITEMS = [["research", "Research", "R"], ["history", "History", "H"], ["about", "About", "i"]];
+const NAV_ITEMS = [["research", "Research", "search"], ["history", "History", "history"], ["about", "About", "info"]];
 
 async function api(path, options) {
   const res = await fetch(path, options);
@@ -46,15 +46,26 @@ function verificationLabel(job, busy) {
   return STATUS_TEXT[job?.agents?.verify || (busy ? "running" : "idle")];
 }
 
+function NavIcon({ name }) {
+  const icon = {
+    search: html`<circle cx="10.5" cy="10.5" r="6.25" /><path d="m15 15 4.25 4.25" />`,
+    history: html`<path d="M3.75 12a8.25 8.25 0 1 0 2.4-5.84L3.75 8.5" /><path d="M3.75 4.5v4h4" /><path d="M12 7.5v5l3.1 1.8" />`,
+    info: html`<circle cx="12" cy="12" r="8.25" /><path d="M12 11v5" /><path d="M12 7.5h.01" />`,
+  }[name];
+  return html`<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+    strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">${icon}</svg>`;
+}
+
 function AgentStatusCards({ job, busy }) {
   const cards = [
-    { key: "market", title: "Market", detail: "Prices, volume and trend", mark: "M" },
-    { key: "news", title: "News", detail: "Headlines and sentiment", mark: "N" },
-    { key: "macro", title: "Macro", detail: "Economic indicators", mark: "E" },
-    { key: "memo", title: "Memo", detail: "Synthesis and fact check", mark: "R" },
+    { key: "market", title: "Market", detail: "Prices, volume and trend" },
+    { key: "news", title: "News", detail: "Headlines and sentiment" },
+    { key: "macro", title: "Macro", detail: "Economic indicators" },
+    { key: "memo", title: "Memo", detail: "Synthesis and fact check" },
   ];
 
   return html`<section class="agent-grid" aria-label="Research progress">
+    <p class="eyebrow progress-label">RESEARCH COVERAGE</p>
     ${cards.map((card) => {
       const status = card.key === "memo"
         ? memoStatus(job, busy)
@@ -64,7 +75,6 @@ function AgentStatusCards({ job, busy }) {
       const checkTone = job?.verification?.status || verification;
       return html`<article key=${card.key} class=${"agent-card status-" + status}>
         <div class="agent-card-heading">
-          <span class="agent-mark" aria-hidden="true">${card.mark}</span>
           <div class="agent-card-name"><h2>${card.title}</h2><p>${card.detail}</p></div>
           <span class=${"status-pill status-pill-" + status}>${STATUS_TEXT[status]}</span>
         </div>
@@ -80,31 +90,31 @@ function AgentStatusCards({ job, busy }) {
 function Sidebar({ page, setPage, historyCount, home }) {
   return html`<aside class="sidebar">
     <a class="brand" href="/" onClick=${home} aria-label="The Research Desk home">
-      <span class="brand-mark" aria-hidden="true">R</span>
-      <span class="brand-name">The Research Desk<small>MARKET INTELLIGENCE</small></span>
+      <span class="brand-mark" aria-hidden="true">RD</span>
+      <span class="brand-name">The Research Desk<small>EQUITY RESEARCH</small></span>
     </a>
     <p class="sidebar-label">WORKSPACE</p>
     <nav class="sidebar-nav" aria-label="Main navigation">
-      ${NAV_ITEMS.map(([key, label, mark]) => html`<button key=${key} type="button"
+      ${NAV_ITEMS.map(([key, label, icon]) => html`<button key=${key} type="button"
         class=${"nav-link " + (page === key ? "active" : "")}
         aria-current=${page === key ? "page" : undefined}
         onClick=${() => setPage(key)}>
-        <span class="nav-mark" aria-hidden="true">${mark}</span><span>${label}</span>
+        <${NavIcon} name=${icon} /><span>${label}</span>
         ${key === "history" && historyCount > 0 && html`<span class="nav-count">${historyCount}</span>`}
       </button>`)}
     </nav>
     <div class="sidebar-footer">
       <span class="sidebar-dot" aria-hidden="true"></span>
-      <div><b>Research workspace</b><small>Evidence, clearly presented</small></div>
+      <div><b>Independent research</b><small>Evidence, clearly presented</small></div>
     </div>
   </aside>`;
 }
 
 function WorkspaceHeader({ page, ticker, setTicker, busy, research }) {
   const headings = {
-    research: ["Research workspace", "Explore market, news and economic evidence for a company."],
-    history: ["Research history", "Return to reports you have already generated."],
-    about: ["About this workspace", "A research assistant designed to make its evidence visible."],
+    research: ["Equity research", "Follow price action, company reporting and macro context."],
+    history: ["Research archive", "Return to reports saved from previous company research."],
+    about: ["About The Research Desk", "A transparent view of market data and supporting evidence."],
   };
   const [title, description] = headings[page] || headings.research;
   return html`<header class="workspace-header">
@@ -114,10 +124,10 @@ function WorkspaceHeader({ page, ticker, setTicker, busy, research }) {
       <p>${description}</p>
     </div>
     <form class="search-form" onSubmit=${(e) => { e.preventDefault(); research(ticker); }}>
-      <label for="ticker">Research a ticker</label>
+      <label for="ticker">Ticker symbol</label>
       <div class="search-control">
         <input id="ticker" aria-label="Stock ticker" value=${ticker} maxlength="20" autocomplete="off"
-          placeholder="AAPL or TCS.NS" onInput=${(e) => setTicker(e.target.value.toUpperCase())} />
+          placeholder="AAPL, MSFT or TCS.NS" onInput=${(e) => setTicker(e.target.value.toUpperCase())} />
         <button class="button" disabled=${busy} type="submit">${busy ? "Working…" : "Research"}</button>
       </div>
     </form>
@@ -517,11 +527,11 @@ function App() {
         ${page === "research" && html`<div class="research-page">
           <${AgentStatusCards} job=${job} busy=${busy} />
           ${!job && !busy && html`<section class="intro content-panel">
-            <div><p class="eyebrow">START WITH A TICKER</p>
-              <h2>Look up a company before you form an opinion.</h2>
-              <p>Review six months of prices, recent headlines, the US economic picture and a short memo with its sources.</p>
+            <div><p class="eyebrow">PUBLIC MARKETS / RESEARCH BRIEF</p>
+              <h2>Read the company. Follow the evidence.</h2>
+              <p>Read price action alongside recent company reporting and economic context. Each brief keeps its sources and evidence review in view.</p>
             </div>
-            <div class="example-list"><span class="muted small">Try</span>
+            <div class="example-list"><span class="muted small">Explore</span>
               ${EXAMPLES.map(([t, name]) => html`<button key=${t} type="button" class="example-chip" onClick=${() => research(t)}>
                 <b>${t}</b><span>${name}</span></button>`)}
             </div>
