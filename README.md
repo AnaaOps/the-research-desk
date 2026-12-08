@@ -14,12 +14,28 @@ short memo, and a reliability module scores how good that evidence is.
 - Arpit
 - Angelina
 
+## Run it
+Python 3.9 or newer. No Node.js needed.
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env               # Windows: copy .env.example .env
+uvicorn app.main:app --port 8000
+```
+Open http://localhost:8000.
+
+The app works with no API keys. Add them to `backend/.env` for the full experience
+(`GROQ_API_KEY` for an LLM-written memo, `FINNHUB_API_KEY` for better news, `FRED_API_KEY`
+for the official economic data API). Restart the server after editing `.env`. Never commit it.
+
 ## Repository layout
 ```
 the-research-desk/
-├── backend/     FastAPI + LangGraph agents + reliability scoring  (working, see backend/README.md)
-├── frontend/    React app                                          (not started yet)
-└── README.md
+├── backend/     FastAPI + LangGraph agents + reliability scoring + SQLite + tests
+├── frontend/    React page (no build step), served by the backend
+└── docs/        project report and the scripts that build it
 ```
 
 ## How it works
@@ -37,18 +53,15 @@ agent      agent      agent
       |
 Synthesis agent -> structured memo
       |
-Reliability module -> score 0-100
+Reliability module -> score 0-100 -> saved to SQLite
 ```
 
-## Current status
-- [x] Backend API with all three research agents
-- [x] Live data: Yahoo Finance (prices), Finnhub (news), FRED (economic data)
-- [x] Reliability score, error reporting and fallback handling
-- [ ] LLM-written memo (a template memo is used until an LLM key is added)
-- [ ] Automated tests
-- [ ] Frontend
+## Rebuild the report
+```bash
+backend/.venv/bin/pip install -r docs/requirements.txt
+backend/.venv/bin/python docs/capture.py        # needs Google Chrome
+backend/.venv/bin/python docs/build_report.py
+```
+Put your own screenshots (API key pages, ngrok) in `docs/manual_screenshots/` before building.
 
-## Getting started
-Backend setup and API details are in [backend/README.md](backend/README.md).
-
-Never commit API keys. Keys live in `backend/.env`, which is ignored by git.
+More detail: [backend/README.md](backend/README.md).

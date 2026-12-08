@@ -1,5 +1,5 @@
-"""LangGraph workflow: validate -> (market | news | macro in parallel) -> synthesis -> reliability."""
-from typing import TypedDict
+"""LangGraph workflow: (market | news | macro in parallel) -> synthesis -> reliability."""
+from typing import Optional, TypedDict
 from langgraph.graph import StateGraph, START, END
 from .agents.market import run_market
 from .agents.news import run_news
@@ -18,9 +18,10 @@ class State(TypedDict, total=False):
     macro: AgentResult
     memo: object
     reliability: object
+    synthesis_error: Optional[str]
 
 
-def _mark(job_id: str, agent: str, status: str, stage: str | None = None):
+def _mark(job_id: str, agent: str, status: str, stage: Optional[str] = None):
     job = get_job(job_id)
     if job:
         job.agents[agent] = status
@@ -40,10 +41,10 @@ def _agent_node(name, fn):
 def synthesis_node(state: State):
     _mark(state["job_id"], "synthesis", "running", "analysing")
     res = {k: state[k] for k in ("market", "news", "macro")}
-    memo = run_synthesis(state["ticker"], res)
+    memo, error = run_synthesis(state["ticker"], res)
     rel = score(res)
     _mark(state["job_id"], "synthesis", "done")
-    return {"memo": memo, "reliability": rel}
+    return {"memo": memo, "reliability": rel, "synthesis_error": error}
 
 
 def build_graph():

@@ -1,15 +1,21 @@
+import re
 from datetime import datetime, timedelta, timezone
+from typing import List, Tuple
+
 import yfinance as yf
 from ..finnhub_client import FinnhubError, get_json
 from ..config import settings
 from ..schemas import AgentResult, Source
 
-POS = {"beats", "surge", "growth", "record", "upgrade", "gain", "profit", "strong", "rises", "jumps"}
-NEG = {"miss", "falls", "drop", "lawsuit", "downgrade", "loss", "weak", "cuts", "probe", "plunge", "recall"}
+POS = {"beat", "beats", "surge", "surges", "soars", "rally", "rallies", "growth", "record", "upgrade",
+       "upgrades", "upgraded", "gain", "gains", "profit", "strong", "rise", "rises", "jumps", "outperform", "bullish"}
+NEG = {"miss", "misses", "fall", "falls", "drop", "drops", "slump", "slides", "sinks", "lawsuit", "downgrade",
+       "downgrades", "downgraded", "loss", "losses", "weak", "cuts", "probe", "plunge", "plunges", "recall",
+       "layoffs", "bearish"}
 
 
 def _score(title: str) -> int:
-    words = set(title.lower().replace(",", " ").split())
+    words = set(re.findall(r"[a-z]+", title.lower()))   # strips punctuation
     return len(words & POS) - len(words & NEG)
 
 
@@ -18,7 +24,13 @@ def _label(title: str) -> str:
     return "positive" if s > 0 else "negative" if s < 0 else "neutral"
 
 
-def _finnhub_news(ticker: str) -> tuple[list[dict], list[Source]]:
+def overall_tone(tally: dict) -> str:
+    """Neutral headlines carry no signal, so compare positive against negative (margin of 2)."""
+    diff = tally["positive"] - tally["negative"]
+    return "positive" if diff >= 2 else "negative" if diff <= -2 else "neutral"
+
+
+def _finnhub_news(ticker: str) -> Tuple[List[dict], List[Source]]:
     today = datetime.now(timezone.utc).date()
     data = get_json("/company-news", {"symbol": ticker,
                                       "from": (today - timedelta(days=7)).isoformat(),
@@ -40,19 +52,39 @@ def _finnhub_news(ticker: str) -> tuple[list[dict], list[Source]]:
     return items, sources
 
 
-def _yahoo_news(ticker: str) -> tuple[list[dict], list[Source]]:
-    raw = yf.Ticker(ticker).news or []
-    items, sources = [], []
-    for n in raw[:10]:
-        c = n.get("content", n)            # yfinance format differs across versions
-        title = c.get("title")
-        if not title:
+def _company_name(ticker: str) -> str:
+    stock = yf.Ticker(ticker)
+    stock.history(period="5d")
+    name = stock.history_metadata.get("longName") or ""
+    return re.sub(r"[,\s]+(Limited|Ltd\.?|Inc\.?|Corporation|Corp\.?|PLC|plc)$", "", name)
+
+
+def _search_yahoo(query: str, ticker: str, since: datetime) -> List[dict]:
+    """Yahoo's search results, keeping only recent articles tagged with this ticker."""
+    found = yf.Search(query, news_count=20, max_results=5).news or []
+    return [n for n in found
+            if n.get("title") and ticker in (n.get("relatedTickers") or [])
+            and n.get("providerPublishTime", 0) >= since.timestamp()]
+
+
+def _yahoo_news(ticker: str) -> Tuple[List[dict], List[Source]]:
+    since = datetime.now(timezone.utc) - timedelta(days=45)
+    raw = _search_yahoo(ticker, ticker, since)
+    if len(raw) < 3:                       # non-US tickers are found better by company name
+        for query in (_company_name(ticker), ticker.split(".")[0]):
+            if query and query != ticker:
+                raw += _search_yahoo(query, ticker, since)
+    items, sources, seen = [], [], set()
+    for n in sorted(raw, key=lambda x: x["providerPublishTime"], reverse=True):
+        title, url = n["title"], n.get("link")
+        if title in seen:
             continue
-        url = (c.get("canonicalUrl") or {}).get("url") or c.get("link")
-        pub = c.get("pubDate") or c.get("providerPublishTime")
-        items.append({"title": title, "url": url, "published": str(pub), "sentiment": _label(title)})
-        sources.append(Source(name=(c.get("provider") or {}).get("displayName", "Yahoo Finance"),
-                              url=url, data_as_of=str(pub)))
+        seen.add(title)
+        pub = datetime.fromtimestamp(n["providerPublishTime"], tz=timezone.utc).isoformat()
+        items.append({"title": title, "url": url, "published": pub, "sentiment": _label(title)})
+        sources.append(Source(name=n.get("publisher") or "Yahoo Finance", url=url, data_as_of=pub))
+        if len(items) == 10:
+            break
     return items, sources
 
 
@@ -67,7 +99,10 @@ def run_news(ticker: str) -> AgentResult:
                 errors.append("Finnhub returned no recent company news; used Yahoo Finance instead.")
                 used_fallback = True
         except FinnhubError as e:
-            errors.append(f"{e}; used Yahoo Finance instead.")
+            reason = str(e)
+            if "HTTP 403" in reason and "." in ticker:     # exchange suffix, e.g. TCS.NS
+                reason = "Finnhub's free plan does not cover this exchange"
+            errors.append(f"{reason}; used Yahoo Finance instead.")
             used_fallback = True
         except Exception as e:
             errors.append(f"Finnhub error: {e}; used Yahoo Finance instead.")
@@ -85,4 +120,4 @@ def run_news(ticker: str) -> AgentResult:
     tally = {k: sum(i["sentiment"] == k for i in items) for k in ("positive", "neutral", "negative")}
     return AgentResult(agent="news", used_fallback=used_fallback, errors=errors, sources=sources,
                        summary={"headlines": items, "tally": tally,
-                                "overall_tone": max(tally, key=tally.get)})
+                                "overall_tone": overall_tone(tally)})
