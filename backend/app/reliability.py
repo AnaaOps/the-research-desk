@@ -1,11 +1,13 @@
 """Scores EVIDENCE quality (0-100). It does not predict stock movement."""
 from datetime import datetime, timezone
+from typing import Dict, Optional
 from .schemas import AgentResult, Reliability
 
-TRUSTED = ("yahoo", "fred", "reuters", "bloomberg", "wsj", "ft.com", "cnbc")
+TRUSTED = ("yahoo", "fred", "reuters", "bloomberg", "wsj", "wall street journal", "financial times",
+           "cnbc", "barron", "associated press")
 
 
-def _age_days(s: str | None) -> float | None:
+def _age_days(s: Optional[str]) -> Optional[float]:
     if not s:
         return None
     try:
@@ -20,7 +22,7 @@ def _age_days(s: str | None) -> float | None:
         return None
 
 
-def score(res: dict[str, AgentResult]) -> Reliability:
+def score(res: Dict[str, AgentResult]) -> Reliability:
     notes = []
     # completeness: share of agents that returned data
     ok = [a for a in res.values() if a.ok]
@@ -29,20 +31,21 @@ def score(res: dict[str, AgentResult]) -> Reliability:
         if not a.ok:
             notes.append(f"{a.agent} agent failed: {'; '.join(a.errors)}")
 
-    # freshness: per-agent penalty by age of data (macro is monthly, so tolerate more)
+    # freshness: per-agent penalty by age of data (macro is monthly and published late, so tolerate more)
     fresh = []
     for a in ok:
         ages = [x for x in (_age_days(s.data_as_of) for s in a.sources) if x is not None]
         if not ages:
             fresh.append(40); notes.append(f"{a.agent}: no timestamps on data.")
             continue
-        limit = 60 if a.agent == "macro" else 7
+        limit = 120 if a.agent == "macro" else 7
         fresh.append(max(0, round(100 - (min(ages) / limit) * 100)))
     freshness = round(sum(fresh) / len(fresh)) if fresh else 0
 
     # source quality: fraction of sources from trusted names
     srcs = [s for a in ok for s in a.sources]
-    trusted = sum(any(t in (s.name + (s.url or "")).lower() for t in TRUSTED) for s in srcs)
+    # judged by publisher name: a link hosted on yahoo.com does not make the publisher trusted
+    trusted = sum(any(t in s.name.lower() for t in TRUSTED) for s in srcs)
     source_quality = round(trusted / len(srcs) * 100) if srcs else 0
     for a in ok:
         if a.used_fallback:
