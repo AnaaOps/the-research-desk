@@ -48,6 +48,7 @@ def _run(job_id: str, ticker: str):
         out = graph.invoke({"job_id": job_id, "ticker": ticker})
         results = {k: out[k] for k in ("market", "news", "macro")}
         job.memo, job.reliability = out["memo"], out["reliability"]
+        job.verification = out["verification"]
         job.data = {k: r.summary for k, r in results.items()}
         job.sources = [s for r in results.values() for s in r.sources]
         job.errors = [e for r in results.values() for e in r.errors]

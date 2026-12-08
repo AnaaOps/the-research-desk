@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     fred_api_key: str = ""
     finnhub_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
+    groq_fast_model: str = "openai/gpt-oss-20b"      # used for headline sentiment
     anthropic_model: str = "claude-sonnet-5-5"
     frontend_origin: str = "http://localhost:8000"
     database_path: str = str(BACKEND_DIR / "research_desk.db")

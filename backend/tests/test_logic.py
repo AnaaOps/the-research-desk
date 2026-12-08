@@ -6,8 +6,9 @@ from fastapi import HTTPException
 from app import llm
 from app.agents import macro as macro_agent
 from app.agents.news import _label, overall_tone
-from app.agents.synthesis import extract_json, run_synthesis
+from app.agents.synthesis import run_synthesis
 from app.config import settings
+from app.llm import extract_json
 from app.reliability import score
 from app.validation import clean_ticker
 
@@ -53,7 +54,7 @@ def test_llm_memo_is_used(monkeypatch):
     monkeypatch.setattr(settings, "groq_api_key", "test-key")
     reply = {"market_overview": "m", "news_summary": "n", "economic_context": "e", "final_summary": "f",
              "risks": ["r"], "disagreements": [], "disclaimer": "buy now"}
-    monkeypatch.setattr(llm, "complete", lambda s, u: json.dumps(reply))
+    monkeypatch.setattr(llm, "complete", lambda s, u, fast=False: json.dumps(reply))
     memo, error = run_synthesis("AAPL", {"market": market(), "news": news(), "macro": macro()})
     assert error is None and memo.written_by == settings.groq_model
     assert "Not financial advice" in memo.disclaimer
@@ -61,7 +62,7 @@ def test_llm_memo_is_used(monkeypatch):
 
 def test_llm_failure_falls_back(monkeypatch):
     monkeypatch.setattr(settings, "groq_api_key", "test-key")
-    monkeypatch.setattr(llm, "complete", lambda s, u: "not json")
+    monkeypatch.setattr(llm, "complete", lambda s, u, fast=False: "not json")
     memo, error = run_synthesis("AAPL", {"market": market(), "news": news(), "macro": macro()})
     assert memo.written_by == "template" and "template memo used" in error
 
