@@ -1,0 +1,40 @@
+{
+  "llm": null,
+  "finnhub": false,
+  "runs": {
+    "AAPL": {
+      "score": 86,
+      "agents": {
+        "market": "done",
+        "news": "done",
+        "macro": "done",
+        "synthesis": "done"
+      },
+      "written_by": "template"
+    },
+    "ZZZY": {
+      "score": 46,
+      "agents": {
+        "market": "failed",
+        "news": "failed",
+        "macro": "done",
+        "synthesis": "done"
+      },
+      "written_by": "template"
+    },
+    "TCS.NS": {
+      "score": 74,
+      "agents": {
+        "market": "done",
+        "news": "done",
+        "macro": "done",
+        "synthesis": "done"
+      },
+      "written_by": "template"
+    }
+  },
+  "tests": [
+    "...............................                                          [100%]",
+    "31 passed in 0.09s"
+  ]
+}

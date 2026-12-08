@@ -1,15 +1,25 @@
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # Absolute path, so .env is found no matter which folder the server starts from.
+    model_config = SettingsConfigDict(env_file=str(BACKEND_DIR / ".env"), extra="ignore")
 
+    groq_api_key: str = ""
     anthropic_api_key: str = ""
     fred_api_key: str = ""
     finnhub_api_key: str = ""
-    llm_model: str = "claude-sonnet-4-5"
-    frontend_origin: str = "http://localhost:5173"
+    groq_model: str = "openai/gpt-oss-120b"
+    anthropic_model: str = "claude-sonnet-5-5"
+    frontend_origin: str = "http://localhost:8000"
+    database_path: str = str(BACKEND_DIR / "research_desk.db")
     cache_ttl_seconds: int = 300
+    rate_limit_per_minute: int = 20
+    ngrok_authtoken: str = ""
 
 
 settings = Settings()
