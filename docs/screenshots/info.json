@@ -3,6 +3,7 @@
   "finnhub": true,
   "runs": {
     "AAPL": {
+      "seconds": 6,
       "score": 96,
       "agents": {
         "market": "done",
@@ -15,6 +16,7 @@
       "fact_check": "passed"
     },
     "ZZZY": {
+      "seconds": 7,
       "score": 46,
       "agents": {
         "market": "failed",
@@ -24,10 +26,11 @@
         "verify": "done"
       },
       "written_by": "openai/gpt-oss-120b",
-      "fact_check": "passed"
+      "fact_check": "revised"
     },
     "TCS.NS": {
-      "score": 76,
+      "seconds": 5,
+      "score": 73,
       "agents": {
         "market": "done",
         "news": "done",
@@ -42,5 +45,9 @@
   "tests": [
     "........................................                                 [100%]",
     "40 passed in 0.13s"
-  ]
+  ],
+  "no_keys": {
+    "agents_ok": 3,
+    "written_by": "template"
+  }
 }

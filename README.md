@@ -64,6 +64,6 @@ backend/.venv/bin/pip install -r docs/requirements.txt
 backend/.venv/bin/python docs/capture.py        # needs Google Chrome
 backend/.venv/bin/python docs/build_report.py
 ```
-Put your own screenshots (API key pages, ngrok) in `docs/manual_screenshots/` before building.
+The report follows the SB project template in `docs/template/`. Rebuilding overwrites the file in `docs/`.
 
 More detail: [backend/README.md](backend/README.md).
