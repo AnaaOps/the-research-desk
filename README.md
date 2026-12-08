@@ -51,7 +51,9 @@ agent      agent      agent
  |         |           |
  +----+----------------+
       |
-Synthesis agent -> structured memo
+Synthesis agent -> structured memo  <--+
+      |                                | rewrite once
+Fact-check agent ----------------------+
       |
 Reliability module -> score 0-100 -> saved to SQLite
 ```

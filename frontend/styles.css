@@ -57,6 +57,9 @@ svg.fall .line { stroke: var(--down); } svg.fall .area, svg.fall circle { fill: 
 
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 36px; }
 .split.wide { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
+.check { font-size: 14px; border-left: 3px solid var(--up); background: #f3f8f4; padding: 8px 14px; margin: 0 0 16px; }
+.check p { margin: 0; }
+.check.flagged { border-color: #b7860b; background: #fdf8e8; }
 .prose { font: 16px/1.65 Georgia, "Times New Roman", serif; }
 .prose h3 { font: 700 15px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
 .prose p { margin: 0 0 10px; } .prose .lead { font-size: 18px; }

@@ -37,7 +37,7 @@ def architecture():
     b += arrow((450, 206), (450, 246))
     b += box(250, 248, 400, 50, "LangGraph orchestrator")
     for x, name, sub, src in ((60, "Market agent", "price and trend", "Yahoo Finance (yfinance)"),
-                              (340, "News agent", "headlines and tone", "Finnhub, then Yahoo Finance"),
+                              (340, "News agent", "AI tone and relevance", "Finnhub, then Yahoo Finance"),
                               (620, "Macro agent", "economic indicators", "FRED (API or public CSV)")):
         b += arrow((450, 300), (450, 316), (x + 110, 316), (x + 110, 338))
         b += box(x, 340, 220, 62, name, [sub], "#ecfdf3", "#12794a")
@@ -48,11 +48,16 @@ def architecture():
     b += "<text class='g' x='20' y='490'>EVIDENCE</text>"
     b += box(250, 532, 400, 60, "Synthesis agent + reliability module", ["Memo and evidence score (0-100)"],
              "#ecfdf3", "#12794a")
+    b += arrow((420, 594), (420, 628))
+    b += arrow((480, 630), (480, 596))
+    b += "<text class='s' x='490' y='616'>rewrite once</text>"
+    b += box(250, 630, 400, 60, "Fact-check agent", ["Checks numbers and claims against evidence"], "#ecfdf3", "#12794a")
+    b += arrow((652, 660), (790, 660), (790, 594), both=True)
     b += arrow((652, 562), (700, 562), both=True)
-    b += box(702, 532, 176, 60, "LLM", ["Groq gpt-oss-120b"], "#f5edff", "#6b2fbf")
+    b += box(702, 532, 176, 60, "LLM", ["Groq gpt-oss"], "#f5edff", "#6b2fbf")
     b += arrow((248, 562), (202, 562))
     b += box(24, 532, 176, 60, "SQLite", ["saved reports"], "#fff7e6", "#9a6700")
-    return svg(900, 610, b)
+    return svg(900, 700, b)
 
 
 def workflow():
@@ -66,9 +71,11 @@ def workflow():
     b += "<text class='s' x='620' y='146'>runs in parallel</text>"
     b += box(280, 272, 280, 46, "Synthesis agent writes the memo", (), "#ecfdf3", "#12794a")
     b += arrow((420, 320), (420, 344))
-    b += box(280, 346, 280, 46, "Reliability module scores evidence")
+    b += box(280, 346, 280, 46, "Fact-check agent tests the memo", (), "#ecfdf3", "#12794a")
+    b += arrow((562, 369), (640, 369), (640, 295), (562, 295))
+    b += "<text class='s' x='650' y='330'>problems found:</text><text class='s' x='650' y='346'>rewrite once</text>"
     b += arrow((420, 394), (420, 418))
-    b += box(280, 420, 280, 46, "Save to SQLite and show the report")
+    b += box(280, 420, 280, 46, "Score evidence, save and show")
     return svg(840, 478, b)
 
 
