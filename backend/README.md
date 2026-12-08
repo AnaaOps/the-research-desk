@@ -12,16 +12,18 @@ pip install -r requirements.txt
 cp .env.example .env        # then edit .env and add your keys
 uvicorn app.main:app --reload
 ```
-Open http://localhost:8000/docs to try the API in your browser. Python 3.10 or newer works.
+Open http://localhost:8000/docs to try the API in your browser. Python 3.9 or newer works. The web page is at http://localhost:8000.
 
 On Windows, activate the environment with `.venv\Scripts\activate` instead.
 
-## API keys (all have free tiers)
-| Variable | Used for | Required? | Where to get it |
+## API keys (all optional, all have free tiers)
+| Variable | Used for | Without it | Where to get it |
 |---|---|---|---|
-| `FRED_API_KEY` | Inflation, interest rate, unemployment | Yes, for macro data | fred.stlouisfed.org |
-| `FINNHUB_API_KEY` | Company-specific news | Recommended | finnhub.io |
-| `ANTHROPIC_API_KEY` | LLM-written memo | Optional | Without it, a template memo is used |
+| `GROQ_API_KEY` | LLM-written memo (`openai/gpt-oss-120b`) | Template memo | console.groq.com |
+| `ANTHROPIC_API_KEY` | Alternative LLM if no Groq key | Template memo | console.anthropic.com |
+| `FINNHUB_API_KEY` | Company news | Yahoo Finance news | finnhub.io |
+| `FRED_API_KEY` | Economic data API | FRED public CSV | fred.stlouisfed.org |
+| `NGROK_AUTHTOKEN` | Public link (`python run_public.py`, needs `pip install pyngrok`) | Local only | ngrok.com |
 
 Free-tier limits change, so check each provider's site. Market prices come from Yahoo Finance
 through the `yfinance` library and need no key. It is an unofficial source and can break without warning.
@@ -31,7 +33,7 @@ Never commit `.env`. It is listed in `.gitignore`.
 ## API
 
 ### `GET /api/health`
-Returns `{"status": "ok"}`.
+Returns `status`, the LLM model in use (or null) and which data keys are set.
 
 ### `POST /api/research`
 Starts a research job. Returns immediately (HTTP 202) with a `job_id`.
@@ -40,6 +42,12 @@ Starts a research job. Returns immediately (HTTP 202) with a `job_id`.
 ```
 - Tickers are checked first. Invalid input such as `bad ticker!` returns HTTP 422.
 - Results are cached for 5 minutes per ticker, so a repeat request may return a finished job at once.
+
+### `GET /api/research/{job_id}/memo.md`
+Downloads the finished memo as Markdown.
+
+### `GET /api/history`
+The 15 most recent saved reports.
 
 ### `GET /api/research/{job_id}`
 Poll this every 1 to 2 seconds. Returns HTTP 404 if the job id is unknown.
@@ -80,7 +88,7 @@ Example (shortened):
 | Agent | Source | Notes |
 |---|---|---|
 | Market | Yahoo Finance (yfinance) | 6-month price, trend vs 20/50-day averages, volume |
-| News | Finnhub (primary), Yahoo Finance (fallback) | Last 7 days; skips articles about other companies; removes duplicates |
+| News | Finnhub (primary), Yahoo Finance (fallback) | Finnhub: last 7 days. Yahoo: last 45 days, only articles tagged with the ticker |
 | Macro | FRED | Federal funds rate, CPI (shown as year-over-year inflation), unemployment |
 
 News sentiment is a simple keyword count (positive / neutral / negative). It is a rough indicator,
@@ -92,8 +100,8 @@ The score (0 to 100) describes **how good the evidence is**. It says nothing abo
 | Part | Weight | How it is measured |
 |---|---|---|
 | Completeness | 30% | Share of the three agents that returned data |
-| Freshness | 30% | Age of the data: 100 when brand new, falling to 0 at 7 days (market, news) or 60 days (macro) |
-| Source quality | 20% | Share of sources from a trusted list (Yahoo, FRED, Reuters, Bloomberg, WSJ, FT, CNBC). Minus 10 when a fallback source was used |
+| Freshness | 30% | Age of the data: 100 when brand new, falling to 0 at 7 days (market, news) or 120 days (macro) |
+| Source quality | 20% | Share of sources whose publisher is on a trusted list (see `reliability.py`). Minus 10 when a fallback source was used |
 | Consistency | 20% | 100, minus 30 when news tone and price trend disagree |
 
 **Cap:** a report with missing agents cannot look highly reliable. The score is limited to
@@ -109,22 +117,25 @@ The score (0 to 100) describes **how good the evidence is**. It says nothing abo
 ```
 backend/
 ├── app/
-│   ├── main.py              API endpoints, background job runner, CORS
+│   ├── main.py              API endpoints, rate limit, serves the web page
 │   ├── graph.py             LangGraph workflow (3 agents in parallel -> synthesis)
-│   ├── agents/
-│   │   ├── market.py        prices and trend
-│   │   ├── news.py          headlines and sentiment (Finnhub + Yahoo fallback)
-│   │   ├── macro.py         FRED indicators
-│   │   └── synthesis.py     memo (LLM if key set, template otherwise)
+│   ├── agents/              market.py, news.py, macro.py, synthesis.py
+│   ├── llm.py               Groq / Anthropic calls
+│   ├── database.py          SQLite: reports, agent_results, sources
+│   ├── export.py            memo download
 │   ├── finnhub_client.py    Finnhub HTTP client: rate limiting, retries
 │   ├── reliability.py       evidence-quality scoring
-│   ├── schemas.py           request and response models
-│   ├── jobs.py              in-memory job store and 5-minute cache
-│   ├── validation.py        ticker checks
-│   └── config.py            settings loaded from .env
-├── requirements.txt
-├── .env.example
-└── README.md
+│   ├── jobs.py              running jobs and 5-minute cache
+│   └── schemas.py, validation.py, config.py
+├── tests/                   offline tests
+├── run_public.py            ngrok deployment
+└── requirements.txt, requirements-dev.txt, .env.example
+```
+
+## Tests
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
 ```
 
 ## Quick manual test
@@ -137,9 +148,8 @@ curl -s http://localhost:8000/api/research/$ID | python3 -m json.tool
 Also try a fake ticker such as `ZZZY`. It should finish with failed agents, readable errors and a lower score.
 
 ## Known limitations
-- Jobs and the cache are stored in memory, so they are lost when the server restarts.
-- There is no rate limiting on the API itself yet.
+- Yahoo Finance data comes from an unofficial library and can break without warning.
 - Sentiment is keyword-based and often returns "neutral".
-- Without an LLM key, the memo is a template summary rather than written prose.
-- Yahoo Finance data comes from an unofficial library.
-- There are no automated tests yet.
+- News for non-US tickers is sparse and sometimes mis-tagged by Yahoo.
+- Economic indicators are for the United States only.
+- No user accounts: history is shared by everyone using one server.

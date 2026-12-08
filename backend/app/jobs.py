@@ -1,10 +1,15 @@
-"""In-memory job store + simple TTL cache. Swap for Redis/DB later."""
+"""Running jobs live in memory; finished reports are also saved in SQLite."""
 import time
 import uuid
+from typing import Dict, Optional, Tuple
+
+from . import database
 from .schemas import JobStatus
 
-_jobs: dict[str, JobStatus] = {}
-_cache: dict[str, tuple[float, JobStatus]] = {}
+MAX_JOBS_IN_MEMORY = 200
+
+_jobs: Dict[str, JobStatus] = {}
+_cache: Dict[str, Tuple[float, str]] = {}   # ticker -> (time, job_id)
 
 
 def create_job(ticker: str) -> JobStatus:
@@ -15,19 +20,26 @@ def create_job(ticker: str) -> JobStatus:
         agents={"market": "pending", "news": "pending", "macro": "pending", "synthesis": "pending"},
     )
     _jobs[job.job_id] = job
+    while len(_jobs) > MAX_JOBS_IN_MEMORY:
+        _jobs.pop(next(iter(_jobs)))
     return job
 
 
-def get_job(job_id: str) -> JobStatus | None:
-    return _jobs.get(job_id)
+def get_job(job_id: str) -> Optional[JobStatus]:
+    return _jobs.get(job_id) or database.load_report(job_id)
 
 
-def cache_get(ticker: str, ttl: int) -> JobStatus | None:
+def cache_get(ticker: str, ttl: int) -> Optional[JobStatus]:
     hit = _cache.get(ticker)
     if hit and time.time() - hit[0] < ttl:
-        return hit[1]
+        return get_job(hit[1])
     return None
 
 
 def cache_put(ticker: str, job: JobStatus) -> None:
-    _cache[ticker] = (time.time(), job.model_copy(deep=True))
+    _cache[ticker] = (time.time(), job.job_id)
+
+
+def clear() -> None:
+    _jobs.clear()
+    _cache.clear()
