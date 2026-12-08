@@ -15,6 +15,8 @@ SYSTEM = (
     "final_summary as 2-4 plain sentences each. Give 2-5 risks about the company, its price or the economy "
     "that follow from the evidence; do not list data collection or API errors as risks. A disagreement is a real "
     "conflict between pieces of evidence; if there is none, return an empty list. "
+    "Write like an analyst's working note: short direct sentences, everyday words, no filler such as "
+    "'overall', 'notably' or 'suggests a supportive environment'. "
     "Return ONLY JSON with keys: market_overview, news_summary, economic_context, final_summary, "
     "risks (list of strings), disagreements (list of strings)."
 )
