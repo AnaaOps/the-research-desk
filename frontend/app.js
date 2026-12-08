@@ -1,11 +1,18 @@
 const { useState, useEffect, useRef } = React;
 const html = htm.bind(React.createElement);
 
-const STEPS = [["market", "Prices"], ["news", "News"], ["macro", "Economy"], ["synthesis", "Memo"], ["verify", "Fact check"]];
-const STEP_TEXT = { pending: "waiting", running: "working", done: "done", failed: "failed" };
+const STATUS_TEXT = { idle: "Ready", pending: "Waiting", running: "Working", done: "Complete", failed: "Failed" };
+const STEPS = [
+  { key: "market", title: "Prices", detail: "Market data" },
+  { key: "news", title: "News", detail: "Company headlines" },
+  { key: "macro", title: "Economy", detail: "Macro indicators" },
+  { key: "synthesis", title: "Memo", detail: "Research synthesis" },
+  { key: "verify", title: "Fact check", detail: "Claim review" },
+];
 const EXAMPLES = [["AAPL", "Apple"], ["MSFT", "Microsoft"], ["GOOGL", "Alphabet"], ["TSLA", "Tesla"],
                   ["RELIANCE.NS", "Reliance"], ["TCS.NS", "TCS"]];
 const RANGES = [["1M", 22], ["3M", 66], ["6M", Infinity]];
+const NAV_ITEMS = [["research", "Research", "search"], ["history", "History", "history"], ["about", "About", "info"]];
 
 async function api(path, options) {
   const res = await fetch(path, options);
@@ -27,13 +34,87 @@ function Link({ url, children }) {
   return safeUrl(url) ? html`<a href=${url} target="_blank" rel="noreferrer">${children}</a>` : html`<span>${children}</span>`;
 }
 
-function Progress({ job }) {
-  return html`<p class="progress">
-    ${STEPS.map(([key, label]) => {
-      const status = job.agents[key] || "pending";
-      return html`<span key=${key} class=${"agent " + status}>${label}: <b>${STEP_TEXT[status]}</b></span>`;
+function verificationLabel(job, busy) {
+  if (job?.verification?.status) {
+    return { passed: "Passed", revised: "Revised", flagged: "Flagged", skipped: "Skipped" }[job.verification.status]
+      || job.verification.status;
+  }
+  return STATUS_TEXT[job?.agents?.verify || (busy ? "running" : "idle")];
+}
+
+function NavIcon({ name }) {
+  const icon = {
+    search: html`<circle cx="10.5" cy="10.5" r="6.25" /><path d="m15 15 4.25 4.25" />`,
+    history: html`<path d="M3.75 12a8.25 8.25 0 1 0 2.4-5.84L3.75 8.5" /><path d="M3.75 4.5v4h4" /><path d="M12 7.5v5l3.1 1.8" />`,
+    info: html`<circle cx="12" cy="12" r="8.25" /><path d="M12 11v5" /><path d="M12 7.5h.01" />`,
+  }[name];
+  return html`<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
+    strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">${icon}</svg>`;
+}
+
+function AgentStatusCards({ job, busy }) {
+  return html`<section class="agent-grid" aria-label="Research progress">
+    <p class="eyebrow progress-label">RESEARCH PROGRESS</p>
+    ${STEPS.map((step) => {
+      const status = job ? (job.agents[step.key] || "pending") : (busy ? "running" : "idle");
+      const verification = step.key === "verify" ? job?.verification?.status : null;
+      const tone = verification || status;
+      const label = step.key === "verify" ? verificationLabel(job, busy) : STATUS_TEXT[status];
+      return html`<article key=${step.key} class=${"agent-card status-" + status}>
+        <div class="agent-card-heading">
+          <div class="agent-card-name"><h2>${step.title}</h2><p>${step.detail}</p></div>
+          <span class=${"status-pill status-pill-" + tone}>${label}</span>
+        </div>
+      </article>`;
     })}
-  </p>`;
+  </section>`;
+}
+
+function Sidebar({ page, setPage, historyCount, home }) {
+  return html`<aside class="sidebar">
+    <a class="brand" href="/" onClick=${home} aria-label="The Research Desk home">
+      <span class="brand-mark" aria-hidden="true">RD</span>
+      <span class="brand-name">The Research Desk<small>EQUITY RESEARCH</small></span>
+    </a>
+    <p class="sidebar-label">WORKSPACE</p>
+    <nav class="sidebar-nav" aria-label="Main navigation">
+      ${NAV_ITEMS.map(([key, label, icon]) => html`<button key=${key} type="button"
+        class=${"nav-link " + (page === key ? "active" : "")}
+        aria-current=${page === key ? "page" : undefined}
+        onClick=${() => setPage(key)}>
+        <${NavIcon} name=${icon} /><span>${label}</span>
+        ${key === "history" && historyCount > 0 && html`<span class="nav-count">${historyCount}</span>`}
+      </button>`)}
+    </nav>
+    <div class="sidebar-footer">
+      <span class="sidebar-dot" aria-hidden="true"></span>
+      <div><b>Independent research</b><small>Evidence, clearly presented</small></div>
+    </div>
+  </aside>`;
+}
+
+function WorkspaceHeader({ page, ticker, setTicker, busy, research }) {
+  const headings = {
+    research: ["Equity research", "Follow price action, company reporting and macro context."],
+    history: ["Research archive", "Return to reports saved from previous company research."],
+    about: ["About The Research Desk", "A transparent view of market data and supporting evidence."],
+  };
+  const [title, description] = headings[page] || headings.research;
+  return html`<header class="workspace-header">
+    <div class="workspace-heading">
+      <p class="eyebrow">THE RESEARCH DESK <span> / </span>${page.toUpperCase()}</p>
+      <h1>${title}</h1>
+      <p>${description}</p>
+    </div>
+    <form class="search-form" onSubmit=${(e) => { e.preventDefault(); research(ticker); }}>
+      <label for="ticker">Ticker symbol</label>
+      <div class="search-control">
+        <input id="ticker" aria-label="Stock ticker" value=${ticker} maxlength="20" autocomplete="off"
+          placeholder="AAPL, MSFT or TCS.NS" onInput=${(e) => setTicker(e.target.value.toUpperCase())} />
+        <button class="button" disabled=${busy} type="submit">${busy ? "Working…" : "Research"}</button>
+      </div>
+    </form>
+  </header>`;
 }
 
 function PriceChart({ points }) {
@@ -76,133 +157,316 @@ function PriceChart({ points }) {
   </figure>`;
 }
 
-function Rows({ rows }) {
-  return html`<table class="facts"><tbody>${rows.map(([k, v]) => html`<tr key=${k}><th scope="row">${k}</th><td>${v}</td></tr>`)}</tbody></table>`;
+function ReliabilityTab({ job }) {
+  const reliability = job.reliability;
+  if (!reliability) return html`<section class="dashboard-panel empty-state"><h2>Reliability score unavailable</h2>
+    <p>This report did not return a reliability breakdown.</p></section>`;
+  const level = reliability.score >= 75 ? "good" : reliability.score >= 50 ? "fair" : "weak";
+  const scoreValue = Math.max(0, Math.min(100, Number(reliability.score) || 0));
+  const components = [
+    ["Completeness", reliability.completeness], ["Freshness", reliability.freshness],
+    ["Source quality", reliability.source_quality], ["Consistency", reliability.consistency],
+  ];
+  const missing = ["market", "news", "macro"].filter((key) => job.agents[key] === "failed" || !Object.keys(job.data[key] || {}).length);
+  const warnings = [...new Set([...(reliability.notes || []), ...(job.errors || [])])];
+  return html`<div class="reliability-tab">
+    <section class="reliability-summary dashboard-panel">
+      <div class=${"score-ring score-" + level} style=${{ "--score": `${scoreValue}%` }}>
+        <div><strong>${reliability.score}</strong><span>/ 100</span></div>
+      </div>
+      <div><p class="eyebrow">EVIDENCE QUALITY</p><h2>${level.charAt(0).toUpperCase() + level.slice(1)} confidence in the collected evidence</h2>
+        <p>This score describes the completeness, freshness, source quality and consistency of the evidence. It does not predict where a stock price will go.</p></div>
+    </section>
+    <section class="dashboard-panel score-breakdown">
+      <div class="section-heading"><div><p class="eyebrow">SCORE BREAKDOWN</p><h2>Evidence dimensions</h2></div></div>
+      <div class="score-components">${components.map(([label, value]) => {
+        const amount = Math.max(0, Math.min(100, Number(value) || 0));
+        return html`<div key=${label} class="score-component">
+          <div class="score-component-label"><span>${label}</span><b>${value}</b></div>
+          <div class="score-track" role="progressbar" aria-label=${label} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${amount}>
+            <span style=${{ width: `${amount}%` }}></span>
+          </div>
+        </div>`;
+      })}</div>
+    </section>
+    <div class="reliability-notices">
+      <section class="dashboard-panel notice-panel"><h2>Missing data</h2>
+        ${missing.length ? html`<ul>${missing.map((key) => html`<li key=${key}>${key.charAt(0).toUpperCase() + key.slice(1)} evidence is unavailable.</li>`)}</ul>`
+          : html`<p class="empty-inline">All three research agents returned evidence.</p>`}
+      </section>
+      <section class="dashboard-panel notice-panel"><h2>Warnings and notes</h2>
+        ${warnings.length ? html`<ul>${warnings.map((item, i) => html`<li key=${i}>${item}</li>`)}</ul>`
+          : html`<p class="empty-inline">No additional reliability warnings.</p>`}
+      </section>
+    </div>
+  </div>`;
 }
 
-function Evidence({ job }) {
-  const r = job.reliability;
-  const level = r.score >= 75 ? "good" : r.score >= 50 ? "fair" : "weak";
-  return html`<section id="evidence">
-    <h2>How reliable is this?</h2>
-    <p>Evidence score <b class=${"score " + level}>${r.score} out of 100</b> (${level}). It rates the data behind
-      this page. It says nothing about where the price will go.</p>
-    <div class="split">
-      <div>
-        <${Rows} rows=${[["Completeness", r.completeness], ["Freshness", r.freshness],
-                          ["Source quality", r.source_quality], ["Consistency", r.consistency]]} />
-        ${r.notes.length > 0 && html`<ul class="small">${r.notes.map((n) => html`<li key=${n}>${n}</li>`)}</ul>`}
-      </div>
-      <div>
-        <h3>Sources used (${job.sources.length})</h3>
-        <ol class="sources">${job.sources.map((s, i) => html`<li key=${i}>
-          <${Link} url=${s.url}>${s.name}<//> <span class="muted">${date(s.data_as_of)}</span></li>`)}</ol>
-      </div>
-    </div>
+function FactCheck({ check, stage }) {
+  let tone = "unavailable", title = "Fact check unavailable", message = "No fact-check result was returned for this memo. Check its figures against the listed sources.";
+  let details = [];
+  if (check?.status === "passed") {
+    tone = "passed";
+    title = "Fact check passed";
+    message = "The review found no unresolved factual issues against the collected evidence.";
+  } else if (check?.status === "revised") {
+    tone = "revised";
+    title = "Memo revised after fact check";
+    message = "The first draft had issues and was rewritten once. The points identified in the first draft are shown below.";
+    details = check.fixed || [];
+  } else if (check?.status === "flagged") {
+    tone = "flagged";
+    title = "Points need review";
+    message = "The check found unresolved claims. Verify these points against the sources before relying on the memo.";
+    details = check.issues || [];
+  } else if (check?.status === "skipped") {
+    tone = "skipped";
+    title = "Fact check skipped";
+    message = "This memo has no completed fact-check result. Verify figures and claims against the listed sources.";
+  } else if (!check && stage !== "memo_ready" && stage !== "failed") {
+    tone = "pending";
+    title = "Fact check pending";
+    message = "The memo review has not reported a result yet.";
+  }
+  return html`<section id="factcheck" class=${"check check-" + tone} aria-live="polite">
+    <div class="check-heading"><strong>${title}</strong><span class=${"check-badge badge-" + tone}>${tone === "unavailable" ? "Unavailable" : tone}</span></div>
+    <p>${message}</p>
+    ${details.length > 0 && html`<ul>${details.map((item, i) => html`<li key=${i}>${item}</li>`)}</ul>`}
   </section>`;
 }
 
-function FactCheck({ check }) {
-  if (!check || check.status === "skipped") return null;
-  const text = {
-    passed: "Fact check passed: the figures and claims match the collected data.",
-    revised: `Fact check: the first draft had ${check.fixed.length} problem(s), so the memo was rewritten and now passes.`,
-    flagged: "Fact check: please verify these points against the sources.",
-  }[check.status];
-  const list = check.status === "revised" ? check.fixed : check.issues;
-  return html`<div id="factcheck" class=${"check " + check.status}>
-    <p>${text}</p>
-    ${list.length > 0 && (check.status === "flagged"
-      ? html`<ul>${list.map((x) => html`<li key=${x}>${x}</li>`)}</ul>`
-      : html`<details><summary>What was fixed</summary><ul>${list.map((x) => html`<li key=${x}>${x}</li>`)}</ul></details>`)}
+function NewsItem({ headline, sources }) {
+  const source = headline.url ? sources.find((item) => item.url === headline.url) : null;
+  return html`<li class="news-item">
+    <p><${Link} url=${headline.url}>${headline.title}<//></p>
+    <div class="news-meta"><span>${date(headline.published) || "Date unavailable"}</span>
+      ${source && html`<span>${source.name}</span>`}
+      ${headline.sentiment && headline.sentiment !== "neutral" && html`<span class=${"sentiment sentiment-" + headline.sentiment}>${headline.sentiment}</span>`}
+    </div>
+  </li>`;
+}
+
+function NewsPreview({ news, sources }) {
+  const headlines = news?.headlines || [];
+  const preview = headlines.slice(0, 4);
+  const remaining = headlines.slice(4);
+  if (!headlines.length) return html`<p class="empty-inline">No recent news was returned for this report.</p>`;
+  return html`<div class="news-preview">
+    ${news.sentiment_method && html`<p class="muted small">Tone judged by ${news.sentiment_method === "AI model" ? "an AI model" : "a keyword count"}.
+      ${news.unrelated_removed ? `${news.unrelated_removed} unrelated article(s) removed.` : ""}</p>`}
+    <ul class="headlines">${preview.map((headline, i) => html`<${NewsItem} key=${headline.url || i} headline=${headline} sources=${sources} />`)}</ul>
+    ${remaining.length > 0 && html`<details class="more-news">
+      <summary>Show ${remaining.length} more headline(s)</summary>
+      <ul class="headlines">${remaining.map((headline, i) => html`<${NewsItem} key=${headline.url || i} headline=${headline} sources=${sources} />`)}</ul>
+    </details>`}
+  </div>`;
+}
+
+function NewsTab({ news, sources }) {
+  const headlines = news?.headlines || [];
+  return html`<div class="news-tab">
+    <div class="section-heading"><div><p class="eyebrow">COMPANY HEADLINES</p><h2>Full news coverage</h2></div>
+      <span class="muted small">${headlines.length} headlines</span></div>
+    ${news.sentiment_method && html`<p class="muted small">Tone judged by ${news.sentiment_method === "AI model" ? "an AI model" : "a keyword count"}.
+      ${news.unrelated_removed ? `${news.unrelated_removed} unrelated article(s) removed.` : ""}</p>`}
+    ${headlines.length
+      ? html`<ul class="headlines">${headlines.map((headline, i) => html`<${NewsItem} key=${headline.url || i} headline=${headline} sources=${sources} />`)}</ul>`
+      : html`<p class="empty-inline">No recent news was returned for this report.</p>`}
+  </div>`;
+}
+
+function MacroPanel({ indicators }) {
+  const entries = Object.entries(indicators || {});
+  return html`<section class="dashboard-panel macro-panel">
+    <div class="section-heading"><div><p class="eyebrow">UNITED STATES</p><h2>Macroeconomic indicators</h2></div></div>
+    ${entries.length ? html`<div class="macro-list">${entries.map(([id, value]) => {
+      const inflation = id === "CPIAUCSL" && value.yoy_inflation_pct !== undefined;
+      const label = inflation ? "Inflation (year over year)" : value.label.replace(" (%)", "");
+      const reading = inflation ? value.yoy_inflation_pct : value.latest;
+      const unit = inflation || id !== "CPIAUCSL" ? "%" : "";
+      return html`<div key=${id} class="macro-row">
+        <div><span>${label}</span><small>${value.date ? `As of ${date(value.date)}` : "Latest available reading"}</small></div>
+        <b>${reading}${unit}</b>
+      </div>`;
+    })}</div>` : html`<p class="empty-inline">Macroeconomic indicators are unavailable.</p>`}
+  </section>`;
+}
+
+function OverviewTab({ job, market, news, macro }) {
+  const priced = market.last_close !== undefined;
+  return html`<div class="overview-tab">
+    <section class="dashboard-panel market-panel">
+      <div class="section-heading market-heading">
+        <div><p class="eyebrow">MARKET SNAPSHOT</p><h2>Price and performance</h2></div>
+        ${market.as_of && html`<span class="muted small">At close, ${date(market.as_of)}</span>`}
+      </div>
+      ${priced ? html`<div class="market-summary">
+        <div class="quote"><strong>${money(market.last_close)}</strong>
+          ${market.change_1d !== undefined && html`<span class=${market.change_1d < 0 ? "down" : "up"}>
+            ${signed(market.change_1d)} (${signed(market.change_1d_pct)}%) today</span>`}
+        </div>
+        <div class="metrics-grid">
+          ${[["6-month change", market.change_6m_pct == null ? money(undefined)
+              : html`<span class=${market.change_6m_pct < 0 ? "down" : "up"}>${signed(market.change_6m_pct)}%</span>`],
+             ["6-month high", money(market.high_6m)], ["6-month low", money(market.low_6m)],
+             ["20-day average", money(market.sma_20)], ["50-day average", money(market.sma_50)],
+             ["Annualized volatility", market.volatility_annual_pct === undefined ? "—" : `${market.volatility_annual_pct}%`],
+             ["Latest volume", compact(market.last_volume)], ["Average volume", compact(market.avg_volume)]]
+            .map(([label, value]) => html`<div key=${label} class="metric-cell"><span>${label}</span><b>${value}</b></div>`)}
+        </div>
+      </div>` : html`<p class="empty-inline">Market data is unavailable for this report.</p>`}
+      <div class="chart-wrap"><${PriceChart} points=${market.history} /></div>
+    </section>
+
+    <div class="overview-panels">
+      <section class="dashboard-panel news-panel">
+        <div class="section-heading"><div><p class="eyebrow">COMPANY HEADLINES</p><h2>Recent news</h2></div>
+          <span class="muted small">${(news.headlines || []).length} headlines</span></div>
+        <${NewsPreview} news=${news} sources=${job.sources || []} />
+      </section>
+      <${MacroPanel} indicators=${macro} />
+    </div>
+  </div>`;
+}
+
+function MemoTab({ job, memo }) {
+  return html`<div class="memo-tab">
+    <div class="memo-toolbar">
+      <div><p class="eyebrow">RESEARCH MEMO</p>
+        <p class="muted small">Generated ${date(job.created_at)} · ${memo.written_by === "template"
+          ? "Filled in from a fixed template" : `Written by ${memo.written_by}`}</p></div>
+      <a class="button plain" href=${`/api/research/${job.job_id}/memo.md`}>Download memo</a>
+    </div>
+    <${FactCheck} check=${job.verification} stage=${job.stage} />
+    <div class="memo-layout">
+      <section class="memo-copy dashboard-panel">
+        <p class="memo-lead">${memo.final_summary}</p>
+        <h3>Price analysis</h3><p>${memo.market_overview}</p>
+        <h3>News analysis</h3><p>${memo.news_summary}</p>
+        <h3>Economic context</h3><p>${memo.economic_context}</p>
+      </section>
+      <aside class="memo-aside dashboard-panel">
+        <h2>Risks to keep in mind</h2>
+        ${memo.risks.length ? html`<ul>${memo.risks.map((item, i) => html`<li key=${i}>${item}</li>`)}</ul>` : html`<p class="empty-inline">No risks were listed in this memo.</p>`}
+        ${memo.disagreements.length > 0 && html`<div class="memo-disagreements"><h3>Where evidence disagrees</h3>
+          <ul>${memo.disagreements.map((item, i) => html`<li key=${i}>${item}</li>`)}</ul></div>`}
+      </aside>
+    </div>
+    <p class="memo-disclaimer">${memo.disclaimer}</p>
+  </div>`;
+}
+
+function sourceCategory(source, newsUrls) {
+  const name = (source.name || "").toLowerCase();
+  const url = (source.url || "").toLowerCase();
+  if (name.startsWith("fred:") || url.includes("fred.stlouisfed.org")) return "macro";
+  if (name.includes("yahoo finance (yfinance)") || url.includes("finance.yahoo.com/quote/")) return "market";
+  if ((source.url && newsUrls.has(source.url)) || name.includes("finnhub") || url.includes("/news")) return "news";
+  return "news";
+}
+
+function SourcesTab({ job }) {
+  const sources = job.sources || [];
+  const newsUrls = new Set((job.data.news?.headlines || []).map((headline) => headline.url).filter(Boolean));
+  const groups = [
+    ["market", "Market sources", "Price and volume evidence"],
+    ["news", "News sources", "Company headlines and publisher records"],
+    ["macro", "Macro sources", "Economic indicator records"],
+  ];
+  return html`<div class="sources-tab">
+    <div class="sources-intro"><div><p class="eyebrow">EVIDENCE TRAIL</p><h2>Sources used in this report</h2>
+      <p>Each source is listed with its available date and a validated link.</p></div>
+      <span class="source-total">${sources.length} sources</span></div>
+    ${groups.map(([key, title, description]) => {
+      const items = sources.filter((source) => sourceCategory(source, newsUrls) === key);
+      return html`<section key=${key} class="source-group">
+        <div class="source-group-heading"><div><h3>${title}</h3><p>${description}</p></div><span>${items.length}</span></div>
+        ${items.length ? html`<ul class="source-list">${items.map((source, i) => html`<li key=${source.url || `${source.name}-${i}`} class="source-row">
+          <div class="source-main"><b>${source.name}</b><span>${date(source.data_as_of || source.fetched_at) || "Date unavailable"}</span></div>
+          <div class="source-url">${safeUrl(source.url)
+            ? html`<${Link} url=${source.url}>${source.url}<//>`
+            : html`<span class="muted">URL unavailable</span>`}</div>
+        </li>`)}</ul>` : html`<p class="source-empty">No ${key} sources were returned for this report.</p>`}
+      </section>`;
+    })}
   </div>`;
 }
 
 function Report({ job }) {
+  const [activeTab, setActiveTab] = useState("overview");
   const { memo, data } = job;
-  const m = data.market || {}, n = data.news || {}, e = data.macro || {};
-  const priced = m.last_close !== undefined;
+  const market = data.market || {}, news = data.news || {}, macro = data.macro || {};
+  const company = market.name && market.name !== job.ticker ? `${market.name} (${job.ticker})` : job.ticker;
+  const tabs = [["overview", "Overview"], ["memo", "Research Memo"], ["news", "News"],
+                ["sources", "Sources"], ["reliability", "Reliability"]];
   return html`<article class="report">
-    <div class="title">
-      <div>
-        <h1>${m.name && m.name !== job.ticker ? `${m.name} (${job.ticker})` : job.ticker}</h1>
-        <p class="muted">${[m.exchange, m.currency].filter(Boolean).join(" · ")}</p>
-      </div>
-      <a class="button plain" href=${`/api/research/${job.job_id}/memo.md`}>Download memo</a>
+    <header class="report-heading">
+      <div><p class="eyebrow">RESEARCH REPORT</p><h1>${company}</h1>
+        <p class="report-subtitle">${[market.exchange, market.currency].filter(Boolean).join(" · ") || `Ticker ${job.ticker}`}</p></div>
+      <span class="report-date">Generated ${date(job.created_at)}</span>
+    </header>
+    <nav class="report-tabs" role="tablist" aria-label="Report sections">
+      ${tabs.map(([key, label]) => html`<button key=${key} type="button" role="tab"
+        id=${`tab-${key}`} aria-controls=${`panel-${key}`} aria-selected=${activeTab === key}
+        class=${activeTab === key ? "active" : ""} onClick=${() => setActiveTab(key)}>${label}</button>`)}
+    </nav>
+    <div class="report-panels">
+      <section id="panel-overview" class="report-panel" role="tabpanel" aria-labelledby="tab-overview" hidden=${activeTab !== "overview"}>
+        <${OverviewTab} job=${job} market=${market} news=${news} macro=${macro} />
+      </section>
+      <section id="panel-memo" class="report-panel" role="tabpanel" aria-labelledby="tab-memo" hidden=${activeTab !== "memo"}>
+        <${MemoTab} job=${job} memo=${memo} />
+      </section>
+      <section id="panel-news" class="report-panel" role="tabpanel" aria-labelledby="tab-news" hidden=${activeTab !== "news"}>
+        <${NewsTab} news=${news} sources=${job.sources || []} />
+      </section>
+      <section id="panel-sources" class="report-panel" role="tabpanel" aria-labelledby="tab-sources" hidden=${activeTab !== "sources"}>
+        <${SourcesTab} job=${job} />
+      </section>
+      <section id="panel-reliability" class="report-panel" role="tabpanel" aria-labelledby="tab-reliability" hidden=${activeTab !== "reliability"}>
+        <${ReliabilityTab} job=${job} />
+      </section>
     </div>
-
-    ${priced && html`<div class="quote">
-      <strong>${money(m.last_close)}</strong>
-      ${m.change_1d !== undefined && html`<span class=${m.change_1d < 0 ? "down" : "up"}>
-        ${signed(m.change_1d)} (${signed(m.change_1d_pct)}%)</span>`}
-      <small>${m.as_of ? `At close, ${date(m.as_of)}` : ""}</small>
-    </div>`}
-
-    <nav class="tabs">${priced && html`<a href="#overview">Overview</a>`}<a href="#memo">Memo</a>
-      ${n.headlines && html`<a href="#news">News</a>`}<a href="#evidence">Reliability</a></nav>
-
-    <section id="overview" class=${priced ? "overview" : ""}>
-      ${priced && html`<${Rows} rows=${[
-        ["6-month change", html`<span class=${m.change_6m_pct < 0 ? "down" : "up"}>${signed(m.change_6m_pct)}%</span>`],
-        ["6-month high", money(m.high_6m)], ["6-month low", money(m.low_6m)],
-        ["20-day average", money(m.sma_20)], ["50-day average", money(m.sma_50)],
-        ["Volatility (yearly)", m.volatility_annual_pct + "%"],
-        ["Volume", compact(m.last_volume)], ["Average volume", compact(m.avg_volume)]]} />`}
-      ${priced && html`<${PriceChart} points=${m.history} />`}
-    </section>
-
-    <section id="memo">
-      <h2>Research memo</h2>
-      <p class="muted small">${date(job.created_at)} · ${memo.written_by === "template"
-        ? "Filled in from a fixed template" : `Written by ${memo.written_by} from the data on this page`}</p>
-      <${FactCheck} check=${job.verification} />
-      <div class="split wide">
-        <div class="prose">
-          <p class="lead">${memo.final_summary}</p>
-          <h3>Price</h3><p>${memo.market_overview}</p>
-          <h3>News</h3><p>${memo.news_summary}</p>
-          <h3>Economy</h3><p>${memo.economic_context}</p>
-        </div>
-        <aside>
-          <h3>Risks to keep in mind</h3><ul>${memo.risks.map((x) => html`<li key=${x}>${x}</li>`)}</ul>
-          ${memo.disagreements.length > 0 && html`<h3>Where the evidence disagrees</h3>
-            <ul>${memo.disagreements.map((x) => html`<li key=${x}>${x}</li>`)}</ul>`}
-          ${Object.keys(e).length > 0 && html`<h3>US economy</h3>
-            <${Rows} rows=${Object.entries(e).map(([id, v]) => id === "CPIAUCSL"
-              ? ["Inflation, year on year", v.yoy_inflation_pct + "%"]
-              : [v.label.replace(" (%)", ""), v.latest + "%"])} />`}
-        </aside>
-      </div>
-    </section>
-
-    ${n.headlines && html`<section id="news">
-      <h2>News</h2>
-      ${n.sentiment_method && html`<p class="muted small">Tone judged by ${n.sentiment_method === "AI model" ? "an AI model" : "a keyword count"}.${
-        n.unrelated_removed ? ` ${n.unrelated_removed} unrelated article(s) removed.` : ""}</p>`}
-      <ul class="headlines">${n.headlines.map((h, i) => {
-        const source = job.sources.find((s) => s.url === h.url);
-        return html`<li key=${i}>
-          <p><${Link} url=${h.url}>${h.title}<//></p>
-          <small>${date(h.published)}${source ? ` · ${source.name}` : ""}${h.sentiment !== "neutral"
-            ? html` · <span class=${h.sentiment === "positive" ? "up" : "down"}>${h.sentiment}</span>` : ""}</small>
-        </li>`;
-      })}</ul>
-    </section>`}
-
-    <${Evidence} job=${job} />
-    <p class="muted small">${memo.disclaimer}</p>
   </article>`;
 }
 
 function History({ items, open }) {
+  if (!items.length) return html`<section class="history-empty">
+    <div class="empty-mark" aria-hidden="true">H</div>
+    <h2>No saved research yet</h2>
+    <p>Reports you generate will appear here so you can return to them later.</p>
+  </section>`;
   return html`<section class="history">
-    <h2>Recently researched</h2>
-    <table class="list"><thead><tr><th>Ticker</th><th>When</th><th class="num">Evidence score</th></tr></thead>
+    <div class="section-heading"><div><p class="eyebrow">SAVED REPORTS</p><h2>Recently researched</h2></div>
+      <span class="muted small">${items.length} reports</span></div>
+    <div class="history-table-wrap"><table class="list"><thead><tr><th>Ticker</th><th>When</th><th class="num">Evidence score</th></tr></thead>
       <tbody>${items.map((h) => html`<tr key=${h.job_id}>
-        <td><button type="button" class="text" onClick=${() => open(h)}>${h.ticker}</button></td>
+        <td><button type="button" class="text history-ticker" onClick=${() => open(h)}>${h.ticker}</button></td>
         <td>${new Date(h.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</td>
-        <td class="num">${h.score}</td>
-      </tr>`)}</tbody></table>
+        <td class="num">${h.score == null ? "—" : h.score}</td>
+      </tr>`)}</tbody></table></div>
+  </section>`;
+}
+
+function About() {
+  return html`<section class="about-grid">
+    <article class="content-panel about-main">
+      <p class="eyebrow">PURPOSE</p>
+      <h2>Research, with its evidence in view.</h2>
+      <p>The Research Desk brings together market prices, recent company news and US economic indicators in one research workspace. A memo summarizes the collected evidence, while a separate reliability score describes the evidence quality.</p>
+      <p>Use the report as a starting point. Data may be delayed, incomplete or incorrectly classified, and the fact check only compares claims with the evidence collected for that report.</p>
+      <p class="disclaimer">For research purposes only. This is not financial advice and does not make buy or sell recommendations.</p>
+    </article>
+    <article class="content-panel about-details">
+      <p class="eyebrow">SOURCES</p>
+      <h2>What the report uses</h2>
+      <ul>
+        <li><b>Market:</b> six months of price and volume history.</li>
+        <li><b>News:</b> recent company headlines and sentiment labels.</li>
+        <li><b>Macro:</b> US rates, inflation and unemployment indicators.</li>
+        <li><b>Memo:</b> generated from the evidence available for the ticker.</li>
+      </ul>
+    </article>
   </section>`;
 }
 
@@ -213,6 +477,7 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState([]);
   const [health, setHealth] = useState(null);
+  const [page, setPage] = useState("research");
   const run = useRef(0);   // a newer request makes older polling loops stop
 
   const loadHistory = () => api("/api/history").then(setHistory).catch(() => {});
@@ -238,12 +503,13 @@ function App() {
     const value = symbol.trim().toUpperCase();
     if (!value) return setError("Type a ticker first, for example AAPL.");
     setTicker(value);
+    setPage("research");
     follow(() => api("/api/research", { method: "POST", headers: { "Content-Type": "application/json" },
                                         body: JSON.stringify({ ticker: value }) }));
   };
 
-  const open = (h) => { setTicker(h.ticker); follow(() => api(`/api/research/${h.job_id}`)); window.scrollTo(0, 0); };
-  const home = (e) => { e.preventDefault(); run.current++; setJob(null); setError(""); setBusy(false); setTicker(""); };
+  const open = (h) => { setTicker(h.ticker); setPage("research"); follow(() => api(`/api/research/${h.job_id}`)); window.scrollTo(0, 0); };
+  const home = (e) => { e.preventDefault(); run.current++; setJob(null); setError(""); setBusy(false); setTicker(""); setPage("research"); };
 
   useEffect(() => {
     loadHistory();
@@ -253,38 +519,46 @@ function App() {
     else if (q.get("ticker")) research(q.get("ticker"));
   }, []);
 
-  return html`<div>
-    <header class="top"><div class="wrap">
-      <a class="brand" href="/" onClick=${home}>The Research Desk</a>
-      <form onSubmit=${(e) => { e.preventDefault(); research(ticker); }}>
-        <input id="ticker" aria-label="Stock ticker" value=${ticker} maxlength="20" autocomplete="off"
-               placeholder="Ticker, e.g. AAPL or TCS.NS" onInput=${(e) => setTicker(e.target.value.toUpperCase())} />
-        <button class="button" disabled=${busy}>${busy ? "Working…" : "Search"}</button>
-      </form>
-    </div></header>
+  return html`<div class="app-shell">
+    <${Sidebar} page=${page} setPage=${setPage} historyCount=${history.length} home=${home} />
+    <div class="workspace">
+      <${WorkspaceHeader} page=${page} ticker=${ticker} setTicker=${setTicker} busy=${busy} research=${research} />
+      <main class="workspace-main">
+        ${error && html`<p class="alert" role="alert">${error}</p>`}
 
-    <main class="wrap">
-      ${!job && !busy && html`<section class="intro">
-        <h1>Look up a company before you form an opinion</h1>
-        <p>Type a ticker above. You get six months of prices, recent headlines, the US economic picture and a short
-          written memo, with every source listed. Indian shares end in .NS.</p>
-        <p>Try ${EXAMPLES.map(([t, name], i) => html`<span key=${t}>${i ? ", " : ""}
-          <button type="button" class="text" onClick=${() => research(t)}>${name}</button></span>`)}.</p>
-        ${health && !health.llm && html`<p class="muted small">No language model key is set, so memos use a fixed template.</p>`}
-      </section>`}
+        ${page === "research" && html`<div class="research-page">
+          <${AgentStatusCards} job=${job} busy=${busy} />
+          ${!job && !busy && html`<section class="intro content-panel">
+            <div><p class="eyebrow">PUBLIC MARKETS / RESEARCH BRIEF</p>
+              <h2>Read the company. Follow the evidence.</h2>
+              <p>Read price action alongside recent company reporting and economic context. Each brief keeps its sources and evidence review in view. For Indian listings, add .NS to the ticker.</p>
+            </div>
+            <div class="example-list"><span class="muted small">Explore</span>
+              ${EXAMPLES.map(([t, name]) => html`<button key=${t} type="button" class="example-chip" onClick=${() => research(t)}>
+                <b>${t}</b><span>${name}</span></button>`)}
+            </div>
+            ${health && !health.llm && html`<p class="muted small template-note">No language model key is set, so memos use a fixed template.</p>`}
+          </section>`}
+          ${job && job.errors.length > 0 && html`<div class="alert note"><b>Some data was missing</b>
+            <ul>${job.errors.map((x) => html`<li key=${x}>${x}</li>`)}</ul></div>`}
+          ${job && job.stage === "failed" && !job.memo && html`<section class="empty-state content-panel">
+            <h2>Research could not be completed.</h2><p>Review the error above and try the ticker again.</p>
+            <button type="button" class="button secondary-button" onClick=${() => research(ticker)}>Try again</button>
+          </section>`}
+          ${job && job.memo && html`<${Report} job=${job} />`}
+        </div>`}
 
-      ${error && html`<p class="alert" role="alert">${error}</p>`}
-      ${job && busy && html`<${Progress} job=${job} />`}
-      ${job && job.errors.length > 0 && html`<div class="alert note"><b>Some data was missing</b>
-        <ul>${job.errors.map((x) => html`<li key=${x}>${x}</li>`)}</ul></div>`}
-      ${job && job.memo && html`<${Report} job=${job} />`}
-      ${history.length > 0 && html`<${History} items=${history} open=${open} />`}
-    </main>
+        ${page === "history" && html`<div class="page-content">
+          <${History} items=${history} open=${open} />
+        </div>`}
 
-    <footer><div class="wrap">
-      <p>A CA-2 project by Anushka Rajput, Alok Kharwar, Arpit and Angelina · CSE (Artificial Intelligence), KIET.</p>
-      <p>For study and research only. Not financial advice.</p>
-    </div></footer>
+        ${page === "about" && html`<div class="page-content"><${About} /></div>`}
+      </main>
+      <footer class="workspace-footer">
+        <span>A CA-2 project by Anushka Rajput, Alok Kharwar, Arpit and Angelina · CSE (Artificial Intelligence), KIET.</span>
+        <span>For research purposes only. Not financial advice.</span>
+      </footer>
+    </div>
   </div>`;
 }
 
