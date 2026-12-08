@@ -45,32 +45,37 @@ def main():
             def shot(name, locator=None, **kw):
                 (locator or page).screenshot(path=SHOTS / f"{name}.png", **kw)
 
+            started = {}
+            top = lambda height: {"x": 0, "y": 0, "width": 1180, "height": height}   # skip empty space
+
             def research(ticker):
+                started["at"] = time.time()
                 page.fill("#ticker", ticker)
                 page.click("form .button")
 
             def finished():
                 page.wait_for_selector(".report", timeout=120000)
+                seconds = round(time.time() - started.get("at", time.time()))
                 job = httpx.get(f"{BASE}/api/history").json()[0]
                 full = httpx.get(f"{BASE}/api/research/{job['job_id']}").json()
                 info["runs"][full["ticker"]] = {
-                    "score": full["reliability"]["score"], "agents": full["agents"],
+                    "seconds": seconds, "score": full["reliability"]["score"], "agents": full["agents"],
                     "written_by": full["memo"]["written_by"],
                     "fact_check": (full.get("verification") or {}).get("status", "-")}
 
             page.goto(BASE)
             page.wait_for_selector("form")
-            shot("home")
+            shot("home", clip=top(300))
             research("bad ticker!")
             page.wait_for_selector(".alert")
-            shot("invalid")
+            shot("invalid", clip=top(340))
 
             research("AAPL")
             try:
                 page.wait_for_selector(".agent.running", timeout=5000)
             except Exception:
                 pass   # finished before it could be captured
-            shot("progress")
+            shot("progress", clip=top(140))
             finished()
             shot("report_top")
             shot("memo", page.locator("#memo"))
@@ -86,8 +91,9 @@ def main():
             shot("history", page.locator(".history"))
 
             page.set_viewport_size({"width": 390, "height": 780})
+            started.clear()
             page.goto(f"{BASE}/?ticker=AAPL")
-            finished()
+            page.wait_for_selector(".report", timeout=120000)
             shot("mobile")
             page.set_viewport_size({"width": 1180, "height": 800})
             page.goto(f"{BASE}/docs")
@@ -98,6 +104,14 @@ def main():
         tests = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:warnings"],
                                cwd=ROOT / "backend", capture_output=True, text=True)
         info["tests"] = [line for line in tests.stdout.splitlines() if line.strip()][-2:]
+        # The same pipeline with every key blank (environment variables override .env)
+        blank = {**env, "GROQ_API_KEY": "", "ANTHROPIC_API_KEY": "", "FINNHUB_API_KEY": "", "FRED_API_KEY": ""}
+        code = ("from app.graph import graph; o = graph.invoke({'job_id': 'x', 'ticker': 'AAPL'}); "
+                "print('RESULT', sum(o[k].ok for k in ('market', 'news', 'macro')), o['memo'].written_by)")
+        out = subprocess.run([sys.executable, "-c", code], cwd=ROOT / "backend", env=blank,
+                             capture_output=True, text=True).stdout
+        _, ok, writer = [x for x in out.splitlines() if x.startswith("RESULT")][0].split()
+        info["no_keys"] = {"agents_ok": int(ok), "written_by": writer}
         (SHOTS / "info.json").write_text(json.dumps(info, indent=2))
         print(json.dumps(info, indent=2))
     finally:

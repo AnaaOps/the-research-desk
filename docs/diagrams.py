@@ -29,35 +29,40 @@ def arrow(*points, both=False):
 
 
 def architecture():
-    b = "<text class='g' x='20' y='24'>PRESENTATION</text>"
-    b += box(250, 34, 400, 62, "Web interface (React)", ["Ticker form, progress, memo, chart, history"])
-    b += arrow((450, 98), (450, 140), both=True)
-    b += "<text class='s' x='462' y='123'>REST / JSON</text><text class='g' x='20' y='136'>APPLICATION</text>"
-    b += box(250, 142, 400, 62, "FastAPI server", ["Validation, rate limit, cache, background jobs"])
-    b += arrow((450, 206), (450, 246))
-    b += box(250, 248, 400, 50, "LangGraph orchestrator")
-    for x, name, sub, src in ((60, "Market agent", "price and trend", "Yahoo Finance (yfinance)"),
-                              (340, "News agent", "AI tone and relevance", "Finnhub, then Yahoo Finance"),
-                              (620, "Macro agent", "economic indicators", "FRED (API or public CSV)")):
-        b += arrow((450, 300), (450, 316), (x + 110, 316), (x + 110, 338))
-        b += box(x, 340, 220, 62, name, [sub], "#ecfdf3", "#12794a")
-        b += arrow((x + 110, 404), (x + 110, 428), both=True)
-        b += box(x, 430, 220, 40, src, (), "#fff7e6", "#9a6700").replace("class='t'", "class='s'")
-        b += f"<path d='M{x + 222} 371 H{x + 250} V500 H450' fill='none' stroke='#475069' stroke-width='1.6'/>"
-    b += arrow((450, 500), (450, 530))
-    b += "<text class='g' x='20' y='490'>EVIDENCE</text>"
-    b += box(250, 532, 400, 60, "Synthesis agent + reliability module", ["Memo and evidence score (0-100)"],
-             "#ecfdf3", "#12794a")
-    b += arrow((420, 594), (420, 628))
-    b += arrow((480, 630), (480, 596))
-    b += "<text class='s' x='490' y='616'>rewrite once</text>"
-    b += box(250, 630, 400, 60, "Fact-check agent", ["Checks numbers and claims against evidence"], "#ecfdf3", "#12794a")
-    b += arrow((652, 660), (790, 660), (790, 594), both=True)
-    b += arrow((652, 562), (700, 562), both=True)
-    b += box(702, 532, 176, 60, "LLM", ["Groq gpt-oss"], "#f5edff", "#6b2fbf")
-    b += arrow((248, 562), (202, 562))
-    b += box(24, 532, 176, 60, "SQLite", ["saved reports"], "#fff7e6", "#9a6700")
-    return svg(900, 700, b)
+    """Component names here must match the report's System Components and Data Flow."""
+    green, amber, violet = ("#ecfdf3", "#12794a"), ("#fff7e6", "#9a6700"), ("#f5edff", "#6b2fbf")
+    b = "<text class='g' x='20' y='24'>FRONTEND</text>"
+    b += box(260, 30, 380, 56, "Web Interface", ["React single page"])
+    b += arrow((450, 88), (450, 128), both=True)
+    b += "<text class='s' x='462' y='112'>REST / JSON</text><text class='g' x='20' y='124'>BACKEND</text>"
+    b += box(260, 130, 380, 56, "API Server", ["FastAPI"])
+    b += arrow((642, 158), (700, 158), both=True)
+    b += box(702, 130, 180, 56, "Report Database", ["SQLite"], *amber)
+    b += arrow((450, 188), (450, 222))
+    b += box(260, 224, 380, 56, "Orchestrator", ["LangGraph"])
+    b += arrow((450, 282), (450, 314))
+    b += "<rect x='140' y='316' width='620' height='112' rx='12' fill='none' stroke='#12794a' stroke-dasharray='6 4'/>"
+    b += "<text class='t' x='450' y='338' text-anchor='middle'>Research Agents</text>"
+    for x, name, sub in ((156, "Market Agent", "prices"), (354, "News Agent", "headlines"), (552, "Macro Agent", "economy")):
+        b += box(x, 350, 192, 64, name, [sub], *green)
+    b += "<text class='g' x='20' y='466'>EXTERNAL DATA SOURCES</text>"
+    b += arrow((450, 430), (450, 456), both=True)
+    b += box(260, 458, 380, 52, "Yahoo Finance, Finnhub, FRED", (), *amber)
+    b += arrow((760, 372), (790, 372), (790, 545), (130, 545), (130, 576))
+    b += box(30, 578, 200, 60, "Synthesis Agent", ["writes the memo"], *green)
+    b += arrow((232, 596), (298, 596))
+    b += arrow((300, 622), (234, 622))
+    b += "<text class='s' x='236' y='656'>rewrite once</text>"
+    b += box(300, 578, 200, 60, "Fact-check Agent", ["tests the memo"], *green)
+    b += arrow((502, 608), (558, 608))
+    b += box(560, 578, 200, 60, "Reliability Module", ["scores evidence"])
+    b += "<text class='g' x='20' y='694'>AI MODEL LAYER</text>"
+    b += box(260, 704, 380, 52, "Groq Models", ["openai/gpt-oss-120b and gpt-oss-20b"], *violet)
+    b += arrow((130, 640), (130, 730), (258, 730), both=True)
+    b += arrow((400, 640), (400, 702), both=True)
+    b += arrow((846, 372), (846, 730), (642, 730), both=True) if False else ""
+    b += "<text class='s' x='650' y='724'>News Agent also uses it</text><text class='s' x='650' y='740'>for headline sentiment</text>"
+    return svg(900, 770, b)
 
 
 def workflow():
