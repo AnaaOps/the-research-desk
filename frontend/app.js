@@ -2,6 +2,13 @@ const { useState, useEffect, useRef } = React;
 const html = htm.bind(React.createElement);
 
 const STATUS_TEXT = { idle: "Ready", pending: "Waiting", running: "Working", done: "Complete", failed: "Failed" };
+const STEPS = [
+  { key: "market", title: "Prices", detail: "Market data" },
+  { key: "news", title: "News", detail: "Company headlines" },
+  { key: "macro", title: "Economy", detail: "Macro indicators" },
+  { key: "synthesis", title: "Memo", detail: "Research synthesis" },
+  { key: "verify", title: "Fact check", detail: "Claim review" },
+];
 const EXAMPLES = [["AAPL", "Apple"], ["MSFT", "Microsoft"], ["GOOGL", "Alphabet"], ["TSLA", "Tesla"],
                   ["RELIANCE.NS", "Reliance"], ["TCS.NS", "TCS"]];
 const RANGES = [["1M", 22], ["3M", 66], ["6M", Infinity]];
@@ -27,17 +34,6 @@ function Link({ url, children }) {
   return safeUrl(url) ? html`<a href=${url} target="_blank" rel="noreferrer">${children}</a>` : html`<span>${children}</span>`;
 }
 
-function memoStatus(job, busy) {
-  if (!job) return busy ? "running" : "idle";
-  if (job.stage === "failed") return "failed";
-  const synthesis = job.agents.synthesis || "pending";
-  const verification = job.agents.verify || "pending";
-  if (synthesis === "failed" || verification === "failed") return "failed";
-  if (synthesis === "running" || verification === "running") return "running";
-  if (synthesis === "done" && verification === "done") return "done";
-  return "pending";
-}
-
 function verificationLabel(job, busy) {
   if (job?.verification?.status) {
     return { passed: "Passed", revised: "Revised", flagged: "Flagged", skipped: "Skipped" }[job.verification.status]
@@ -57,31 +53,18 @@ function NavIcon({ name }) {
 }
 
 function AgentStatusCards({ job, busy }) {
-  const cards = [
-    { key: "market", title: "Market", detail: "Prices, volume and trend" },
-    { key: "news", title: "News", detail: "Headlines and sentiment" },
-    { key: "macro", title: "Macro", detail: "Economic indicators" },
-    { key: "memo", title: "Memo", detail: "Synthesis and fact check" },
-  ];
-
   return html`<section class="agent-grid" aria-label="Research progress">
-    <p class="eyebrow progress-label">RESEARCH COVERAGE</p>
-    ${cards.map((card) => {
-      const status = card.key === "memo"
-        ? memoStatus(job, busy)
-        : job ? (job.agents[card.key] || "pending") : (busy ? "running" : "idle");
-      const synthesis = job?.agents?.synthesis || (busy ? "running" : "idle");
-      const verification = job?.agents?.verify || (busy ? "running" : "idle");
-      const checkTone = job?.verification?.status || verification;
-      return html`<article key=${card.key} class=${"agent-card status-" + status}>
+    <p class="eyebrow progress-label">RESEARCH PROGRESS</p>
+    ${STEPS.map((step) => {
+      const status = job ? (job.agents[step.key] || "pending") : (busy ? "running" : "idle");
+      const verification = step.key === "verify" ? job?.verification?.status : null;
+      const tone = verification || status;
+      const label = step.key === "verify" ? verificationLabel(job, busy) : STATUS_TEXT[status];
+      return html`<article key=${step.key} class=${"agent-card status-" + status}>
         <div class="agent-card-heading">
-          <div class="agent-card-name"><h2>${card.title}</h2><p>${card.detail}</p></div>
-          <span class=${"status-pill status-pill-" + status}>${STATUS_TEXT[status]}</span>
+          <div class="agent-card-name"><h2>${step.title}</h2><p>${step.detail}</p></div>
+          <span class=${"status-pill status-pill-" + tone}>${label}</span>
         </div>
-        ${card.key === "memo" && html`<div class="memo-progress">
-          <div><span>Synthesis</span><b class=${"status-text status-text-" + synthesis}>${STATUS_TEXT[synthesis]}</b></div>
-          <div><span>Fact check</span><b class=${"status-text status-text-" + checkTone}>${verificationLabel(job, busy)}</b></div>
-        </div>`}
       </article>`;
     })}
   </section>`;
@@ -279,6 +262,19 @@ function NewsPreview({ news, sources }) {
   </div>`;
 }
 
+function NewsTab({ news, sources }) {
+  const headlines = news?.headlines || [];
+  return html`<div class="news-tab">
+    <div class="section-heading"><div><p class="eyebrow">COMPANY HEADLINES</p><h2>Full news coverage</h2></div>
+      <span class="muted small">${headlines.length} headlines</span></div>
+    ${news.sentiment_method && html`<p class="muted small">Tone judged by ${news.sentiment_method === "AI model" ? "an AI model" : "a keyword count"}.
+      ${news.unrelated_removed ? `${news.unrelated_removed} unrelated article(s) removed.` : ""}</p>`}
+    ${headlines.length
+      ? html`<ul class="headlines">${headlines.map((headline, i) => html`<${NewsItem} key=${headline.url || i} headline=${headline} sources=${sources} />`)}</ul>`
+      : html`<p class="empty-inline">No recent news was returned for this report.</p>`}
+  </div>`;
+}
+
 function MacroPanel({ indicators }) {
   const entries = Object.entries(indicators || {});
   return html`<section class="dashboard-panel macro-panel">
@@ -310,7 +306,9 @@ function OverviewTab({ job, market, news, macro }) {
             ${signed(market.change_1d)} (${signed(market.change_1d_pct)}%) today</span>`}
         </div>
         <div class="metrics-grid">
-          ${[["6-month high", money(market.high_6m)], ["6-month low", money(market.low_6m)],
+          ${[["6-month change", market.change_6m_pct == null ? money(undefined)
+              : html`<span class=${market.change_6m_pct < 0 ? "down" : "up"}>${signed(market.change_6m_pct)}%</span>`],
+             ["6-month high", money(market.high_6m)], ["6-month low", money(market.low_6m)],
              ["20-day average", money(market.sma_20)], ["50-day average", money(market.sma_50)],
              ["Annualized volatility", market.volatility_annual_pct === undefined ? "—" : `${market.volatility_annual_pct}%`],
              ["Latest volume", compact(market.last_volume)], ["Average volume", compact(market.avg_volume)]]
@@ -399,7 +397,8 @@ function Report({ job }) {
   const { memo, data } = job;
   const market = data.market || {}, news = data.news || {}, macro = data.macro || {};
   const company = market.name && market.name !== job.ticker ? `${market.name} (${job.ticker})` : job.ticker;
-  const tabs = [["overview", "Overview"], ["memo", "Research Memo"], ["sources", "Sources"], ["reliability", "Reliability"]];
+  const tabs = [["overview", "Overview"], ["memo", "Research Memo"], ["news", "News"],
+                ["sources", "Sources"], ["reliability", "Reliability"]];
   return html`<article class="report">
     <header class="report-heading">
       <div><p class="eyebrow">RESEARCH REPORT</p><h1>${company}</h1>
@@ -417,6 +416,9 @@ function Report({ job }) {
       </section>
       <section id="panel-memo" class="report-panel" role="tabpanel" aria-labelledby="tab-memo" hidden=${activeTab !== "memo"}>
         <${MemoTab} job=${job} memo=${memo} />
+      </section>
+      <section id="panel-news" class="report-panel" role="tabpanel" aria-labelledby="tab-news" hidden=${activeTab !== "news"}>
+        <${NewsTab} news=${news} sources=${job.sources || []} />
       </section>
       <section id="panel-sources" class="report-panel" role="tabpanel" aria-labelledby="tab-sources" hidden=${activeTab !== "sources"}>
         <${SourcesTab} job=${job} />
@@ -529,7 +531,7 @@ function App() {
           ${!job && !busy && html`<section class="intro content-panel">
             <div><p class="eyebrow">PUBLIC MARKETS / RESEARCH BRIEF</p>
               <h2>Read the company. Follow the evidence.</h2>
-              <p>Read price action alongside recent company reporting and economic context. Each brief keeps its sources and evidence review in view.</p>
+              <p>Read price action alongside recent company reporting and economic context. Each brief keeps its sources and evidence review in view. For Indian listings, add .NS to the ticker.</p>
             </div>
             <div class="example-list"><span class="muted small">Explore</span>
               ${EXAMPLES.map(([t, name]) => html`<button key=${t} type="button" class="example-chip" onClick=${() => research(t)}>
