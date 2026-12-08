@@ -26,12 +26,13 @@ def _wait_turn():
 def get_json(path: str, params: dict, retries: int = 3):
     if not settings.finnhub_api_key:
         raise FinnhubError("FINNHUB_API_KEY not set")
-    params = {**params, "token": settings.finnhub_api_key}
+    # Sent as a header, not in the URL, so error messages can never contain the key.
+    headers = {"X-Finnhub-Token": settings.finnhub_api_key}
     last_err = "unknown error"
     for attempt in range(retries):
         _wait_turn()
         try:
-            r = httpx.get(f"{BASE}{path}", params=params, timeout=10)
+            r = httpx.get(f"{BASE}{path}", params=params, headers=headers, timeout=10)
             if r.status_code in (401, 403):
                 raise FinnhubError(f"Finnhub rejected the API key or endpoint (HTTP {r.status_code})")
             if r.status_code == 429 or r.status_code >= 500:
@@ -39,7 +40,8 @@ def get_json(path: str, params: dict, retries: int = 3):
                 delay = float(r.headers.get("Retry-After", 2 ** attempt))
                 time.sleep(min(delay, 10))
                 continue
-            r.raise_for_status()
+            if r.status_code != 200:
+                raise FinnhubError(f"Finnhub returned HTTP {r.status_code}")
             return r.json()
         except FinnhubError:
             raise                         # bad key: retrying will not help

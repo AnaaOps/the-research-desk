@@ -98,3 +98,21 @@ def test_hosting_link_does_not_make_a_publisher_trusted():
     res["news"].sources[0].name = "Random Blog"
     res["news"].sources[0].url = "https://finance.yahoo.com/news/x"
     assert score(res).source_quality == 67
+
+
+def test_finnhub_key_never_appears_in_errors(monkeypatch):
+    import httpx
+
+    from app import finnhub_client
+
+    monkeypatch.setattr(settings, "finnhub_api_key", "secret-key")
+    monkeypatch.setattr(finnhub_client, "MIN_INTERVAL", 0)
+
+    def fake_get(url, params, headers, timeout):
+        assert "secret-key" not in str(params)
+        return httpx.Response(404, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(finnhub_client.httpx, "get", fake_get)
+    with pytest.raises(finnhub_client.FinnhubError) as err:
+        finnhub_client.get_json("/company-news", {"symbol": "AAPL"})
+    assert "secret-key" not in str(err.value)

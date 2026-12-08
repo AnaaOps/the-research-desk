@@ -1,16 +1,16 @@
 {
-  "llm": null,
-  "finnhub": false,
+  "llm": "openai/gpt-oss-120b",
+  "finnhub": true,
   "runs": {
     "AAPL": {
-      "score": 86,
+      "score": 96,
       "agents": {
         "market": "done",
         "news": "done",
         "macro": "done",
         "synthesis": "done"
       },
-      "written_by": "template"
+      "written_by": "openai/gpt-oss-120b"
     },
     "ZZZY": {
       "score": 46,
@@ -20,21 +20,21 @@
         "macro": "done",
         "synthesis": "done"
       },
-      "written_by": "template"
+      "written_by": "openai/gpt-oss-120b"
     },
     "TCS.NS": {
-      "score": 74,
+      "score": 72,
       "agents": {
         "market": "done",
         "news": "done",
         "macro": "done",
         "synthesis": "done"
       },
-      "written_by": "template"
+      "written_by": "openai/gpt-oss-120b"
     }
   },
   "tests": [
-    "...............................                                          [100%]",
-    "31 passed in 0.09s"
+    "................................                                         [100%]",
+    "32 passed in 0.09s"
   ]
 }
