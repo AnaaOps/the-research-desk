@@ -309,14 +309,16 @@ def milestone4():
     h1("Milestone 4: Frontend Development")
     h2("Activity 4.1: Design the Interface")
     para("The interface is one page written with React 18 and the htm library, so it needs no Node.js build step. "
-         "CSS grid gives a two-column report on a desktop and one column on a phone, with light and dark themes.")
-    bullets([("Search card", "ticker box and example buttons"),
-             ("Agent progress", "four tiles showing pending, running, done or failed"),
-             ("Report", "key figures, price chart, memo, headlines, reliability, risks, economy and sources"),
+         "Its layout follows the habits of stock research sites: search in the top bar, a quote heading, section "
+         "tabs, compact tables beside the chart, and the memo set out as an article. It folds to one column on a phone.")
+    bullets([("Top bar", "site name and ticker search"),
+             ("Progress line", "each agent shown as waiting, working, done or failed"),
+             ("Report", "price and day change, key figures, chart with 1, 3 and 6 month ranges, memo, risks, "
+                        "economy, news, reliability and sources"),
              ("History", "earlier reports that can be reopened, plus memo download")])
     h2("Activity 4.2: Render Results Dynamically")
     para("The page starts a job, then polls it every second until the memo is ready. React redraws the progress "
-         "tiles and the report as the data changes, and escapes all text from outside sources.")
+         "line and the report as the data changes, and escapes all text from outside sources.")
     js = (ROOT / "frontend" / "app.js").read_text()
     code(js[js.index("  async function follow"):js.index("  useEffect(() => {")])
 
@@ -351,13 +353,13 @@ def pages():
         para("These screenshots were captured without a language model key, so the memo shown is the template memo.",
              italic=True)
     for title, name, text, width in (
-            ("Home Page", "home", "The landing view: a ticker box with one-click examples.", 6.3),
+            ("Home Page", "home", "The landing view: a short introduction, example companies and recent research.", 6.3),
             ("Input Validation", "invalid", "A badly formed ticker is rejected before any agent runs.", 6.3),
             ("Agent Progress", "progress", "Each agent reports its own status while it works.", 6.3),
-            ("Research Report", "report_top", "Key figures, the price chart and the reliability score.", 6.3),
-            ("Research Memo", "memo", "The chart with the memo written from the agents' evidence.", 4.6),
-            ("Reliability, Risks and Sources", "reliability", "The score breakdown, risks, economy and sources.", 2.9),
-            ("Recent Headlines", "headlines", "Headlines with their tone labels and links.", 4.8),
+            ("Research Report", "report_top", "The quote heading, section tabs, key figures and price chart.", 6.3),
+            ("Research Memo", "memo", "The memo written from the agents' evidence, with risks and the economy.", 6.3),
+            ("Reliability and Sources", "reliability", "The score breakdown and every source used.", 6.3),
+            ("Recent Headlines", "headlines", "Headlines with publisher, date and tone.", 6.3),
             ("Failure Handling", "failure", "Missing data is stated openly and the score is capped.", 6.3),
             ("History", "history", "Reports saved in SQLite can be opened again.", 6.3),
             ("Mobile View", "mobile", "The same page on a narrow screen.", 2.6)):

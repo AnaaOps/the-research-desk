@@ -1,13 +1,11 @@
 const { useState, useEffect, useRef } = React;
 const html = htm.bind(React.createElement);
 
-const AGENTS = [
-  ["market", "Market agent", "Prices and trend"],
-  ["news", "News agent", "Headlines and tone"],
-  ["macro", "Macro agent", "Economic indicators"],
-  ["synthesis", "Synthesis agent", "Writes the memo"],
-];
-const EXAMPLES = ["AAPL", "MSFT", "GOOGL", "TSLA", "RELIANCE.NS", "TCS.NS"];
+const STEPS = [["market", "Prices"], ["news", "News"], ["macro", "Economy"], ["synthesis", "Memo"]];
+const STEP_TEXT = { pending: "waiting", running: "working", done: "done", failed: "failed" };
+const EXAMPLES = [["AAPL", "Apple"], ["MSFT", "Microsoft"], ["GOOGL", "Alphabet"], ["TSLA", "Tesla"],
+                  ["RELIANCE.NS", "Reliance"], ["TCS.NS", "TCS"]];
+const RANGES = [["1M", 22], ["3M", 66], ["6M", Infinity]];
 
 async function api(path, options) {
   const res = await fetch(path, options);
@@ -17,125 +15,176 @@ async function api(path, options) {
 }
 
 const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : null);
-const day = (s) => (s && /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : "");
-const compact = (n) => new Intl.NumberFormat("en", { notation: "compact" }).format(n);
+const date = (s) => {
+  const d = new Date(s);
+  return s && !isNaN(d) ? d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+};
+const money = (n) => (n === undefined ? "–" : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const compact = (n) => (n === undefined ? "–" : new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 2 }).format(n));
+const signed = (n) => (n > 0 ? "+" : "") + n.toFixed(2);
 
 function Link({ url, children }) {
   return safeUrl(url) ? html`<a href=${url} target="_blank" rel="noreferrer">${children}</a>` : html`<span>${children}</span>`;
 }
 
-function Pipeline({ job }) {
-  return html`<ol class="pipeline" aria-label="Agent progress">
-    ${AGENTS.map(([key, name, what]) => {
+function Progress({ job }) {
+  return html`<p class="progress">
+    ${STEPS.map(([key, label]) => {
       const status = job.agents[key] || "pending";
-      return html`<li key=${key} class=${"agent " + status}>
-        <span class="dot" aria-hidden="true"></span>
-        <div><strong>${name}</strong><small>${what}</small></div>
-        <em>${status}</em>
-      </li>`;
+      return html`<span key=${key} class=${"agent " + status}>${label}: <b>${STEP_TEXT[status]}</b></span>`;
     })}
-  </ol>`;
+  </p>`;
 }
 
-function PriceChart({ points, currency }) {
+function PriceChart({ points }) {
+  const [range, setRange] = useState("6M");
   const [hover, setHover] = useState(null);
-  if (!points || points.length < 2) return null;
-  const W = 760, H = 240, L = 56, R = 12, T = 12, B = 26;
-  const values = points.map((p) => p.close);
+  if (!points || points.length < 2) return html`<p class="muted">No price history.</p>`;
+  const data = points.slice(-Math.min(points.length, RANGES.find((r) => r[0] === range)[1]));
+  const W = 640, H = 270, L = 6, R = 58, T = 10, B = 24;
+  const values = data.map((p) => p.close);
   const lo = Math.min(...values), hi = Math.max(...values), span = hi - lo || 1;
-  const x = (i) => L + (i / (points.length - 1)) * (W - L - R);
+  const x = (i) => L + (i / (data.length - 1)) * (W - L - R);
   const y = (v) => T + (1 - (v - lo) / span) * (H - T - B);
-  const line = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.close).toFixed(1)}`).join("");
+  const line = data.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.close).toFixed(1)}`).join("");
+  const change = ((data[data.length - 1].close - data[0].close) / data[0].close) * 100;
   const onMove = (e) => {
     const box = e.currentTarget.getBoundingClientRect();
-    const px = ((e.clientX - box.left) / box.width) * W;
-    const i = Math.round(((px - L) / (W - L - R)) * (points.length - 1));
-    setHover(Math.max(0, Math.min(points.length - 1, i)));
+    const i = Math.round(((((e.clientX - box.left) / box.width) * W - L) / (W - L - R)) * (data.length - 1));
+    setHover(Math.max(0, Math.min(data.length - 1, i)));
   };
-  const shown = hover === null ? points.length - 1 : hover;
+  const point = hover === null ? null : data[hover];
   return html`<figure class="chart">
-    <figcaption><span>Closing price, last 6 months (${currency})</span>
-      <b>${points[shown].date} · ${points[shown].close}</b></figcaption>
-    <svg viewBox=${`0 0 ${W} ${H}`} role="img" aria-label="Closing price line chart"
+    <figcaption>
+      <span class="ranges">${RANGES.map(([r]) => html`<button type="button" key=${r} class=${r === range ? "on" : ""}
+        onClick=${() => { setRange(r); setHover(null); }}>${r}</button>`)}</span>
+      <span>${point ? `${date(point.date)}  ·  ${money(point.close)}`
+                    : html`<b class=${change < 0 ? "down" : "up"}>${signed(change)}%</b> over this period`}</span>
+    </figcaption>
+    <svg viewBox=${`0 0 ${W} ${H}`} role="img" aria-label="Closing price chart" class=${change < 0 ? "fall" : "rise"}
          onMouseMove=${onMove} onMouseLeave=${() => setHover(null)}>
-      ${[0, 0.5, 1].map((f) => html`<g key=${f}>
+      ${[0, 0.25, 0.5, 0.75, 1].map((f) => html`<g key=${f}>
         <line class="grid" x1=${L} x2=${W - R} y1=${y(lo + f * span)} y2=${y(lo + f * span)} />
-        <text x=${L - 8} y=${y(lo + f * span) + 4} text-anchor="end">${(lo + f * span).toFixed(0)}</text></g>`)}
-      <text x=${L} y=${H - 6}>${points[0].date}</text>
-      <text x=${W - R} y=${H - 6} text-anchor="end">${points[points.length - 1].date}</text>
-      <path class="area" d=${`${line}L${x(points.length - 1)},${H - B}L${L},${H - B}Z`} />
+        <text x=${W - R + 8} y=${y(lo + f * span) + 4}>${(lo + f * span).toFixed(span < 10 ? 2 : 0)}</text></g>`)}
+      <text x=${L} y=${H - 6}>${date(data[0].date)}</text>
+      <text x=${W - R} y=${H - 6} text-anchor="end">${date(data[data.length - 1].date)}</text>
+      <path class="area" d=${`${line}L${x(data.length - 1)},${H - B}L${L},${H - B}Z`} />
       <path class="line" d=${line} />
-      <circle cx=${x(shown)} cy=${y(points[shown].close)} r="4" />
+      ${point && html`<g><line class="cross" x1=${x(hover)} x2=${x(hover)} y1=${T} y2=${H - B} />
+        <circle cx=${x(hover)} cy=${y(point.close)} r="3.5" /></g>`}
     </svg>
   </figure>`;
 }
 
-function Reliability({ r }) {
-  const level = r.score >= 75 ? "good" : r.score >= 50 ? "fair" : "poor";
-  const parts = [["Completeness", r.completeness], ["Freshness", r.freshness],
-                 ["Source quality", r.source_quality], ["Consistency", r.consistency]];
-  return html`<section class="card reliability">
-    <h2>Evidence reliability</h2>
-    <div class=${"score " + level}><b>${r.score}</b><span>/ 100 · ${level}</span></div>
-    ${parts.map(([label, v]) => html`<div class="bar" key=${label}>
-      <span>${label}</span><div><i style=${{ width: v + "%" }}></i></div><b>${v}</b></div>`)}
-    ${r.notes.length > 0 && html`<ul class="notes">${r.notes.map((n) => html`<li key=${n}>${n}</li>`)}</ul>`}
-    <p class="hint">This scores the quality of the evidence. It does not predict the price.</p>
+function Rows({ rows }) {
+  return html`<table class="facts"><tbody>${rows.map(([k, v]) => html`<tr key=${k}><th scope="row">${k}</th><td>${v}</td></tr>`)}</tbody></table>`;
+}
+
+function Evidence({ job }) {
+  const r = job.reliability;
+  const level = r.score >= 75 ? "good" : r.score >= 50 ? "fair" : "weak";
+  return html`<section id="evidence">
+    <h2>How reliable is this?</h2>
+    <p>Evidence score <b class=${"score " + level}>${r.score} out of 100</b> (${level}). It rates the data behind
+      this page. It says nothing about where the price will go.</p>
+    <div class="split">
+      <div>
+        <${Rows} rows=${[["Completeness", r.completeness], ["Freshness", r.freshness],
+                          ["Source quality", r.source_quality], ["Consistency", r.consistency]]} />
+        ${r.notes.length > 0 && html`<ul class="small">${r.notes.map((n) => html`<li key=${n}>${n}</li>`)}</ul>`}
+      </div>
+      <div>
+        <h3>Sources used (${job.sources.length})</h3>
+        <ol class="sources">${job.sources.map((s, i) => html`<li key=${i}>
+          <${Link} url=${s.url}>${s.name}<//> <span class="muted">${date(s.data_as_of)}</span></li>`)}</ol>
+      </div>
+    </div>
   </section>`;
 }
 
 function Report({ job }) {
   const { memo, data } = job;
   const m = data.market || {}, n = data.news || {}, e = data.macro || {};
-  return html`<div class="report">
-    <div class="report-head">
-      <div><h2>${job.ticker}</h2>
-        <small>Generated ${new Date(job.created_at).toLocaleString()} · memo written by ${memo.written_by}</small></div>
-      <a class="button ghost" href=${`/api/research/${job.job_id}/memo.md`}>Download memo</a>
+  const priced = m.last_close !== undefined;
+  return html`<article class="report">
+    <div class="title">
+      <div>
+        <h1>${m.name && m.name !== job.ticker ? `${m.name} (${job.ticker})` : job.ticker}</h1>
+        <p class="muted">${[m.exchange, m.currency].filter(Boolean).join(" · ")}</p>
+      </div>
+      <a class="button plain" href=${`/api/research/${job.job_id}/memo.md`}>Download memo</a>
     </div>
 
-    ${m.last_close !== undefined && html`<div class="stats">
-      <div><span>Last close</span><b>${m.last_close} ${m.currency}</b></div>
-      <div><span>6-month change</span><b class=${m.change_6m_pct < 0 ? "down" : "up"}>
-        ${m.change_6m_pct > 0 ? "▲ +" : "▼ "}${m.change_6m_pct}%</b></div>
-      <div><span>20 / 50-day average</span><b>${m.sma_20} / ${m.sma_50}</b></div>
-      <div><span>Volatility (yearly)</span><b>${m.volatility_annual_pct}%</b></div>
-      <div><span>Average volume</span><b>${compact(m.avg_volume)}</b></div>
+    ${priced && html`<div class="quote">
+      <strong>${money(m.last_close)}</strong>
+      ${m.change_1d !== undefined && html`<span class=${m.change_1d < 0 ? "down" : "up"}>
+        ${signed(m.change_1d)} (${signed(m.change_1d_pct)}%)</span>`}
+      <small>${m.as_of ? `At close, ${date(m.as_of)}` : ""}</small>
     </div>`}
 
-    <div class="columns">
-      <div>
-        <section class="card"><${PriceChart} points=${m.history} currency=${m.currency} />
-          <h3>Market overview</h3><p>${memo.market_overview}</p>
-          <h3>News summary</h3><p>${memo.news_summary}</p>
-          <h3>Economic context</h3><p>${memo.economic_context}</p>
-          <h3>Summary</h3><p>${memo.final_summary}</p>
-        </section>
-        ${n.headlines && html`<section class="card"><h2>Recent headlines</h2>
-          <ul class="headlines">${n.headlines.map((h) => html`<li key=${h.title}>
-            <span class=${"tag " + h.sentiment}>${h.sentiment}</span>
-            <div><${Link} url=${h.url}>${h.title}<//><small>${day(h.published)}</small></div></li>`)}</ul>
-        </section>`}
+    <nav class="tabs">${priced && html`<a href="#overview">Overview</a>`}<a href="#memo">Memo</a>
+      ${n.headlines && html`<a href="#news">News</a>`}<a href="#evidence">Reliability</a></nav>
+
+    <section id="overview" class=${priced ? "overview" : ""}>
+      ${priced && html`<${Rows} rows=${[
+        ["6-month change", html`<span class=${m.change_6m_pct < 0 ? "down" : "up"}>${signed(m.change_6m_pct)}%</span>`],
+        ["6-month high", money(m.high_6m)], ["6-month low", money(m.low_6m)],
+        ["20-day average", money(m.sma_20)], ["50-day average", money(m.sma_50)],
+        ["Volatility (yearly)", m.volatility_annual_pct + "%"],
+        ["Volume", compact(m.last_volume)], ["Average volume", compact(m.avg_volume)]]} />`}
+      ${priced && html`<${PriceChart} points=${m.history} />`}
+    </section>
+
+    <section id="memo">
+      <h2>Research memo</h2>
+      <p class="muted small">${date(job.created_at)} · ${memo.written_by === "template"
+        ? "Filled in from a fixed template" : `Written by ${memo.written_by} from the data on this page`}</p>
+      <div class="split wide">
+        <div class="prose">
+          <p class="lead">${memo.final_summary}</p>
+          <h3>Price</h3><p>${memo.market_overview}</p>
+          <h3>News</h3><p>${memo.news_summary}</p>
+          <h3>Economy</h3><p>${memo.economic_context}</p>
+        </div>
+        <aside>
+          <h3>Risks to keep in mind</h3><ul>${memo.risks.map((x) => html`<li key=${x}>${x}</li>`)}</ul>
+          ${memo.disagreements.length > 0 && html`<h3>Where the evidence disagrees</h3>
+            <ul>${memo.disagreements.map((x) => html`<li key=${x}>${x}</li>`)}</ul>`}
+          ${Object.keys(e).length > 0 && html`<h3>US economy</h3>
+            <${Rows} rows=${Object.entries(e).map(([id, v]) => id === "CPIAUCSL"
+              ? ["Inflation, year on year", v.yoy_inflation_pct + "%"]
+              : [v.label.replace(" (%)", ""), v.latest + "%"])} />`}
+        </aside>
       </div>
-      <aside>
-        <${Reliability} r=${job.reliability} />
-        <section class="card"><h2>Risks</h2><ul>${memo.risks.map((x) => html`<li key=${x}>${x}</li>`)}</ul>
-          ${memo.disagreements.length > 0 && html`<h3>Disagreements</h3>
-            <ul class="warn">${memo.disagreements.map((x) => html`<li key=${x}>${x}</li>`)}</ul>`}
-        </section>
-        ${Object.keys(e).length > 0 && html`<section class="card"><h2>US economy</h2>
-          <dl>${Object.entries(e).map(([id, v]) => html`<div key=${id}>
-            <dt>${id === "CPIAUCSL" ? "Inflation, year over year (%)" : v.label}</dt>
-            <dd>${id === "CPIAUCSL" ? v.yoy_inflation_pct : v.latest}<small>${v.date.slice(0, 7)}</small></dd></div>`)}</dl>
-        </section>`}
-        <section class="card"><h2>Sources (${job.sources.length})</h2>
-          <ul class="sources">${job.sources.map((s, i) => html`<li key=${i}>
-            <${Link} url=${s.url}>${s.name}<//> <small>${day(s.data_as_of)}</small></li>`)}</ul>
-        </section>
-      </aside>
-    </div>
-    <p class="disclaimer">${memo.disclaimer}</p>
-  </div>`;
+    </section>
+
+    ${n.headlines && html`<section id="news">
+      <h2>News</h2>
+      <ul class="headlines">${n.headlines.map((h, i) => {
+        const source = job.sources.find((s) => s.url === h.url);
+        return html`<li key=${i}>
+          <p><${Link} url=${h.url}>${h.title}<//></p>
+          <small>${date(h.published)}${source ? ` · ${source.name}` : ""}${h.sentiment !== "neutral"
+            ? html` · <span class=${h.sentiment === "positive" ? "up" : "down"}>${h.sentiment}</span>` : ""}</small>
+        </li>`;
+      })}</ul>
+    </section>`}
+
+    <${Evidence} job=${job} />
+    <p class="muted small">${memo.disclaimer}</p>
+  </article>`;
+}
+
+function History({ items, open }) {
+  return html`<section class="history">
+    <h2>Recently researched</h2>
+    <table class="list"><thead><tr><th>Ticker</th><th>When</th><th class="num">Evidence score</th></tr></thead>
+      <tbody>${items.map((h) => html`<tr key=${h.job_id}>
+        <td><button type="button" class="text" onClick=${() => open(h)}>${h.ticker}</button></td>
+        <td>${new Date(h.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</td>
+        <td class="num">${h.score}</td>
+      </tr>`)}</tbody></table>
+  </section>`;
 }
 
 function App() {
@@ -168,11 +217,14 @@ function App() {
 
   const research = (symbol) => {
     const value = symbol.trim().toUpperCase();
-    if (!value) return setError("Enter a stock ticker, for example AAPL.");
+    if (!value) return setError("Type a ticker first, for example AAPL.");
     setTicker(value);
     follow(() => api("/api/research", { method: "POST", headers: { "Content-Type": "application/json" },
                                         body: JSON.stringify({ ticker: value }) }));
   };
+
+  const open = (h) => { setTicker(h.ticker); follow(() => api(`/api/research/${h.job_id}`)); window.scrollTo(0, 0); };
+  const home = (e) => { e.preventDefault(); run.current++; setJob(null); setError(""); setBusy(false); setTicker(""); };
 
   useEffect(() => {
     loadHistory();
@@ -182,38 +234,39 @@ function App() {
     else if (q.get("ticker")) research(q.get("ticker"));
   }, []);
 
-  return html`<main>
-    <header>
-      <h1>The Research Desk</h1>
-      <p>Multi-agent investment research: three agents gather evidence in parallel, a fourth writes the memo.</p>
-    </header>
+  return html`<div>
+    <header class="top"><div class="wrap">
+      <a class="brand" href="/" onClick=${home}>The Research Desk</a>
+      <form onSubmit=${(e) => { e.preventDefault(); research(ticker); }}>
+        <input id="ticker" aria-label="Stock ticker" value=${ticker} maxlength="20" autocomplete="off"
+               placeholder="Ticker, e.g. AAPL or TCS.NS" onInput=${(e) => setTicker(e.target.value.toUpperCase())} />
+        <button class="button" disabled=${busy}>${busy ? "Working…" : "Search"}</button>
+      </form>
+    </div></header>
 
-    <form class="card search" onSubmit=${(e) => { e.preventDefault(); research(ticker); }}>
-      <label for="ticker">Stock ticker</label>
-      <div class="row">
-        <input id="ticker" value=${ticker} maxlength="20" placeholder="e.g. AAPL or TCS.NS" autocomplete="off"
-               onInput=${(e) => setTicker(e.target.value.toUpperCase())} />
-        <button class="button" disabled=${busy}>${busy ? "Researching…" : "Research"}</button>
-      </div>
-      <div class="chips">${EXAMPLES.map((t) => html`<button type="button" key=${t} onClick=${() => research(t)}>${t}</button>`)}</div>
-      ${health && !health.llm && html`<p class="hint">No LLM key set: memos use a fixed template. Add GROQ_API_KEY to backend/.env.</p>`}
-    </form>
+    <main class="wrap">
+      ${!job && !busy && html`<section class="intro">
+        <h1>Look up a company before you form an opinion</h1>
+        <p>Type a ticker above. You get six months of prices, recent headlines, the US economic picture and a short
+          written memo, with every source listed. Indian shares end in .NS.</p>
+        <p>Try ${EXAMPLES.map(([t, name], i) => html`<span key=${t}>${i ? ", " : ""}
+          <button type="button" class="text" onClick=${() => research(t)}>${name}</button></span>`)}.</p>
+        ${health && !health.llm && html`<p class="muted small">No language model key is set, so memos use a fixed template.</p>`}
+      </section>`}
 
-    ${error && html`<div class="alert" role="alert">${error}</div>`}
-    ${job && html`<${Pipeline} job=${job} />`}
-    ${job && job.errors.length > 0 && html`<div class="alert soft"><strong>Data notes</strong>
-      <ul>${job.errors.map((x) => html`<li key=${x}>${x}</li>`)}</ul></div>`}
-    ${job && job.memo && html`<${Report} job=${job} />`}
+      ${error && html`<p class="alert" role="alert">${error}</p>`}
+      ${job && busy && html`<${Progress} job=${job} />`}
+      ${job && job.errors.length > 0 && html`<div class="alert note"><b>Some data was missing</b>
+        <ul>${job.errors.map((x) => html`<li key=${x}>${x}</li>`)}</ul></div>`}
+      ${job && job.memo && html`<${Report} job=${job} />`}
+      ${history.length > 0 && html`<${History} items=${history} open=${open} />`}
+    </main>
 
-    ${history.length > 0 && html`<section class="card history"><h2>Recent reports</h2>
-      <table><thead><tr><th>Ticker</th><th>Date</th><th>Reliability</th><th></th></tr></thead>
-        <tbody>${history.map((h) => html`<tr key=${h.job_id}>
-          <td><b>${h.ticker}</b></td><td>${new Date(h.created_at).toLocaleString()}</td><td>${h.score}</td>
-          <td><button type="button" onClick=${() => { setTicker(h.ticker); follow(() => api(`/api/research/${h.job_id}`)); window.scrollTo(0, 0); }}>Open</button></td>
-        </tr>`)}</tbody></table>
-    </section>`}
-    <footer>For research purposes only. Not financial advice.</footer>
-  </main>`;
+    <footer><div class="wrap">
+      <p>A CA-2 project by Anushka Rajput, Alok Kharwar, Arpit and Angelina · CSE (Artificial Intelligence), KIET.</p>
+      <p>For study and research only. Not financial advice.</p>
+    </div></footer>
+  </div>`;
 }
 
 ReactDOM.createRoot(document.getElementById("root")).render(html`<${App} />`);

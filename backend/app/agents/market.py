@@ -20,12 +20,18 @@ def run_market(ticker: str) -> AgentResult:
         daily = close.pct_change().dropna()
         volatility = float(daily.std() * math.sqrt(252) * 100) if len(daily) > 1 else 0.0
         try:
-            currency = stock.history_metadata.get("currency") or ""
+            meta = stock.history_metadata or {}
         except Exception:
-            currency = ""
+            meta = {}
+        previous = float(close.iloc[-2]) if len(close) > 1 else last
         summary = {
-            "currency": currency,
+            "name": meta.get("longName") or ticker,
+            "exchange": meta.get("fullExchangeName") or "",
+            "currency": meta.get("currency") or "",
             "last_close": round(last, 2),
+            "as_of": hist.index[-1].date().isoformat(),
+            "change_1d": round(last - previous, 2),
+            "change_1d_pct": round((last - previous) / previous * 100, 2),
             "change_6m_pct": round((last - first) / first * 100, 2),
             "high_6m": round(float(close.max()), 2),
             "low_6m": round(float(close.min()), 2),
