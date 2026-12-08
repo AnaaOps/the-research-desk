@@ -1,13 +1,19 @@
-"""LangGraph workflow: (market | news | macro in parallel) -> synthesis -> reliability."""
+"""LangGraph workflow: (market | news | macro in parallel) -> synthesis -> fact check.
+
+If the fact checker finds problems, the graph loops back to synthesis once for a rewrite.
+"""
 from typing import Optional, TypedDict
 from langgraph.graph import StateGraph, START, END
 from .agents.market import run_market
 from .agents.news import run_news
 from .agents.macro import run_macro
 from .agents.synthesis import run_synthesis
+from .agents.verifier import check_memo
 from .reliability import score
 from .jobs import get_job
-from .schemas import AgentResult
+from .schemas import AgentResult, Verification
+
+MAX_REWRITES = 1
 
 
 class State(TypedDict, total=False):
@@ -19,6 +25,9 @@ class State(TypedDict, total=False):
     memo: object
     reliability: object
     synthesis_error: Optional[str]
+    verification: object
+    feedback: list          # problems the next draft must fix
+    rewrites: int
 
 
 def _mark(job_id: str, agent: str, status: str, stage: Optional[str] = None):
@@ -41,10 +50,30 @@ def _agent_node(name, fn):
 def synthesis_node(state: State):
     _mark(state["job_id"], "synthesis", "running", "analysing")
     res = {k: state[k] for k in ("market", "news", "macro")}
-    memo, error = run_synthesis(state["ticker"], res)
-    rel = score(res)
+    feedback = state.get("feedback")
+    memo, error = run_synthesis(state["ticker"], res, feedback)
     _mark(state["job_id"], "synthesis", "done")
-    return {"memo": memo, "reliability": rel, "synthesis_error": error}
+    if feedback and error:      # the rewrite failed: keep the first draft rather than a template
+        return {"synthesis_error": None, "rewrites": MAX_REWRITES}
+    return {"memo": memo, "reliability": score(res), "synthesis_error": error}
+
+
+def verify_node(state: State):
+    _mark(state["job_id"], "verify", "running", "analysing")
+    res = {k: state[k] for k in ("market", "news", "macro")}
+    rewrites, earlier = state.get("rewrites", 0), state.get("feedback") or []
+    issues = check_memo(state["memo"], res)
+    if issues is None:                                   # template memo: nothing to check
+        result = Verification(status="skipped")
+    elif issues and rewrites < MAX_REWRITES:
+        _mark(state["job_id"], "verify", "pending")
+        return {"feedback": issues, "rewrites": rewrites + 1, "verification": None}
+    elif issues:
+        result = Verification(status="flagged", issues=issues)
+    else:
+        result = Verification(status="revised" if earlier else "passed", fixed=earlier)
+    _mark(state["job_id"], "verify", "done")
+    return {"verification": result}
 
 
 def build_graph():
@@ -53,10 +82,13 @@ def build_graph():
     g.add_node("news", _agent_node("news", run_news))
     g.add_node("macro", _agent_node("macro", run_macro))
     g.add_node("synthesis", synthesis_node)
+    g.add_node("verify", verify_node)
     for a in ("market", "news", "macro"):   # fan-out: run in parallel
         g.add_edge(START, a)
         g.add_edge(a, "synthesis")          # fan-in: waits for all three
-    g.add_edge("synthesis", END)
+    g.add_edge("synthesis", "verify")
+    g.add_conditional_edges("verify", lambda s: "synthesis" if s.get("verification") is None else END,
+                            ["synthesis", END])
     return g.compile()
 
 

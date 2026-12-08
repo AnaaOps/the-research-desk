@@ -134,12 +134,13 @@ def front():
     h1("Project Description")
     para("The Research Desk is an agentic AI application that gathers and organises evidence about a listed "
          "company. A user enters a stock ticker. Three specialised agents then work in parallel: a Market agent "
-         "studies six months of prices, a News agent collects recent headlines and their tone, and a Macro agent "
-         "reads economic indicators. A fourth Synthesis agent combines their findings into a short research memo, "
-         "and a Reliability module scores from 0 to 100 how good the evidence behind that memo is.")
+         "studies six months of prices, a News agent collects recent headlines and uses a language model to judge their tone and "
+         "relevance, and a Macro agent reads economic indicators. A Synthesis agent combines their findings into a "
+         "short research memo, and a Fact-check agent tests that memo against the evidence and sends it back for a "
+         "rewrite if it finds a problem. A Reliability module scores from 0 to 100 how good the evidence is.")
     para("The agents are orchestrated with LangGraph, the backend is built with FastAPI, and the interface is a "
          "React single-page application served by the same server. The memo is written by the openai/gpt-oss-120b "
-         "model through Groq's API, with a rule-based template as a fallback so the application still works when no "
+         "model through Groq's API (the smaller openai/gpt-oss-20b labels headlines), with a rule-based template as a fallback so the application still works when no "
          "language model is available. Finished reports are stored in SQLite.")
     para("The application is a research aid. It does not predict prices and does not give buy or sell advice.")
 
@@ -161,7 +162,7 @@ def front():
     para("The application has three layers. The React interface sends a ticker to the FastAPI server and polls the "
          "job once a second to show each agent's status. The server validates the input, applies a rate limit and a "
          "five-minute cache, and runs the LangGraph workflow in the background. The agents read public data sources, "
-         "the Synthesis agent calls the language model, and the finished report is saved in SQLite.", "Description:")
+         "the Synthesis and Fact-check agents call the language model, and the finished report is saved in SQLite.", "Description:")
 
     h2("ER Diagram")
     image(SHOTS / "er.png", 5.8, "Figure 2: Entity relationship diagram of the SQLite database")
@@ -187,7 +188,7 @@ def front():
              ["1.1 Create API keys and store them securely", "1.2 Select the language model",
               "1.3 Define the architecture", "1.4 Set up the development environment"]),
             ("Milestone 2: Core Functionalities Development",
-             ["2.1 Build the research agents", "2.2 Build the reliability module"]),
+             ["2.1 Build the research agents", "2.2 Build the fact-check agent", "2.3 Build the reliability module"]),
             ("Milestone 3: Application Development",
              ["3.1 Orchestrate the agents", "3.2 Write the API", "3.3 Integrate the language model"]),
             ("Milestone 4: Frontend Development", ["4.1 Design the interface", "4.2 Render results dynamically"]),
@@ -226,23 +227,25 @@ def milestone1():
              ("Model chosen", "openai/gpt-oss-120b on Groq, listed by Groq as a production model."),
              ("Why not LLaMA 3.3-70B", "Groq's deprecation page gives 16 August 2026 as the shutdown date of "
                                        "llama-3.3-70b-versatile for free and developer accounts."),
-             ("Settings", "temperature 0.2 to keep the memo factual, JSON response format, up to 4000 tokens."),
+             ("Second model", "openai/gpt-oss-20b labels headline tone, a simpler task."),
+             ("Settings", "low reasoning effort, temperature 0.2 to keep the memo factual, JSON response format, up to 4000 tokens."),
              ("Alternative", "Anthropic Claude is used if only ANTHROPIC_API_KEY is set.")])
 
     h2("Activity 1.3: Define the Architecture")
     image(SHOTS / "workflow.png", 5.6, "Figure 3: Agent workflow")
     table([["Agent", "Input", "Output"],
            ["Market", "Yahoo Finance prices", "Last close, 6-month change, averages, volatility, volume"],
-           ["News", "Finnhub, or Yahoo Finance", "Up to 10 headlines with a tone label"],
+           ["News", "Finnhub, or Yahoo Finance", "Relevant headlines with an AI tone label"],
            ["Macro", "FRED series", "Federal funds rate, inflation, unemployment"],
-           ["Synthesis", "The three results", "Memo, risks and disagreements"]], [1.1, 1.8, 3.4])
+           ["Synthesis", "The three results", "Memo, risks and disagreements"],
+           ["Fact check", "Memo and evidence", "Passed, rewritten or flagged"]], [1.1, 1.8, 3.4])
 
     h2("Activity 1.4: Set Up the Development Environment")
     code("git clone https://github.com/AnaaOps/the-research-desk\ncd the-research-desk/backend\n"
          "python3 -m venv .venv\nsource .venv/bin/activate        # Windows: .venv\\Scripts\\activate\n"
          "pip install -r requirements.txt\ncp .env.example .env             # then add your keys")
     code("the-research-desk/\n├── backend/\n│   ├── app/\n│   │   ├── agents/      market.py, news.py, macro.py, "
-         "synthesis.py\n│   │   ├── main.py      API and web server\n│   │   ├── graph.py     LangGraph workflow\n"
+         "synthesis.py, verifier.py\n│   │   ├── main.py      API and web server\n│   │   ├── graph.py     LangGraph workflow\n"
          "│   │   ├── llm.py       Groq / Anthropic calls\n│   │   ├── reliability.py, database.py, jobs.py\n"
          "│   │   └── schemas.py, validation.py, config.py, export.py, finnhub_client.py\n"
          "│   ├── tests/\n│   ├── requirements.txt\n│   └── run_public.py\n"
@@ -258,13 +261,23 @@ def milestone2():
     code(source(APP / "agents" / "market.py", "run_market"))
     h3("News agent")
     para("Finnhub is the primary source. If it has no key or fails, Yahoo Finance is searched and only recent "
-         "articles tagged with the ticker are kept. Tone is a keyword count.")
-    code(source(APP / "agents" / "news.py", "overall_tone"))
+         "articles tagged with the ticker are kept. A language model then removes headlines about other "
+         "organisations and labels the tone of the rest; if the model is unavailable, keywords are counted.")
+    code(source(APP / "agents" / "news.py", "SENTIMENT_SYSTEM"))
+    code(source(APP / "agents" / "news.py", "ai_label"))
     code(source(APP / "agents" / "news.py", "run_news"))
     h3("Macro agent")
     code(source(APP / "agents" / "macro.py", "run_macro"))
 
-    h2("Activity 2.2: Build the Reliability Module")
+    h2("Activity 2.2: Build the Fact-check Agent")
+    para("The memo is checked twice. Plain code confirms that every figure in it appears in the evidence, and a "
+         "second model call looks for wrong claims, such as a wrong direction, an event that is not in the data, or "
+         "advice. Problems are sent back to the Synthesis agent for one rewrite. Anything still wrong is shown to the "
+         "reader as flagged.")
+    code(source(APP / "agents" / "verifier.py", "unsupported_numbers"))
+    code(source(APP / "agents" / "verifier.py", "check_memo"))
+
+    h2("Activity 2.3: Build the Reliability Module")
     para("The score describes the quality of the evidence. It says nothing about whether a price will rise.")
     table([["Part", "Weight", "How it is measured"],
            ["Completeness", "30%", "Share of the three agents that returned data"],
@@ -280,7 +293,8 @@ def milestone3():
     h1("Milestone 3: Application Development")
     h2("Activity 3.1: Orchestrate the Agents with LangGraph")
     para("The graph starts the three research agents together (fan-out) and runs synthesis only after all three "
-         "have finished (fan-in).")
+         "have finished (fan-in). The fact check then either ends the run or loops back to synthesis.")
+    code(source(APP / "graph.py", "verify_node"))
     code(source(APP / "graph.py", "build_graph"))
     h2("Activity 3.2: Write the API")
     table([["Endpoint", "Purpose"],
@@ -298,10 +312,11 @@ def milestone3():
     para("The system prompt limits the model to the supplied evidence, forbids advice and predictions, and tells it "
          "to treat headlines as data, which reduces the risk of prompt injection from news text.")
     code(source(APP / "agents" / "synthesis.py", "SYSTEM"))
+    code(source(APP / "llm.py", "_groq"))
     code(source(APP / "llm.py", "complete"))
     para("The reply is parsed even if it is wrapped in markdown, checked against the Memo schema, and replaced by "
          "the template memo if anything fails. The disclaimer is always set by the application, not the model.")
-    code(source(APP / "agents" / "synthesis.py", "extract_json"))
+    code(source(APP / "llm.py", "extract_json"))
     code(source(APP / "agents" / "synthesis.py", "run_synthesis"))
 
 
@@ -313,7 +328,7 @@ def milestone4():
          "tabs, compact tables beside the chart, and the memo set out as an article. It folds to one column on a phone.")
     bullets([("Top bar", "site name and ticker search"),
              ("Progress line", "each agent shown as waiting, working, done or failed"),
-             ("Report", "price and day change, key figures, chart with 1, 3 and 6 month ranges, memo, risks, "
+             ("Report", "price and day change, key figures, chart with 1, 3 and 6 month ranges, fact-check result, memo, risks, "
                         "economy, news, reliability and sources"),
              ("History", "earlier reports that can be reopened, plus memo download")])
     h2("Activity 4.2: Render Results Dynamically")
@@ -330,15 +345,15 @@ def milestone5():
     para("Then open http://localhost:8000.")
     h2("Activity 5.2: Test the Application")
     para("Automated tests replace the data sources and the language model with fakes, so they run offline. They "
-         "cover input validation, the full job flow, agent failure, scoring, caching, rate limiting, storage and "
-         "language model fallback.")
+         "cover input validation, the full job flow, agent failure, scoring, caching, rate limiting, storage, AI "
+         "sentiment, the fact-check rewrite loop and language model fallback.")
     code("$ python -m pytest -q\n" + "\n".join(INFO["tests"]))
     para("Live runs made while generating this report:")
-    rows = [["Ticker", "Market", "News", "Macro", "Reliability", "Memo written by"]]
+    rows = [["Ticker", "Market", "News", "Macro", "Fact check", "Reliability", "Memo written by"]]
     for ticker, r in INFO["runs"].items():
         a = r["agents"]
-        rows.append([ticker, a["market"], a["news"], a["macro"], r["score"], r["written_by"]])
-    table(rows, [0.9, 0.7, 0.7, 0.7, 0.9, 2.2])
+        rows.append([ticker, a["market"], a["news"], a["macro"], r["fact_check"], r["score"], r["written_by"]])
+    table(rows, [0.8, 0.6, 0.6, 0.6, 0.8, 0.8, 2.0])
     para("ZZZY is not a real company; it is included to show how failures are handled.", italic=True)
     h2("Activity 5.3: Deploy Publicly with Ngrok")
     code("pip install pyngrok\n# add NGROK_AUTHTOKEN to backend/.env\npython run_public.py")
@@ -357,7 +372,7 @@ def pages():
             ("Input Validation", "invalid", "A badly formed ticker is rejected before any agent runs.", 6.3),
             ("Agent Progress", "progress", "Each agent reports its own status while it works.", 6.3),
             ("Research Report", "report_top", "The quote heading, section tabs, key figures and price chart.", 6.3),
-            ("Research Memo", "memo", "The memo written from the agents' evidence, with risks and the economy.", 6.3),
+            ("Research Memo", "memo", "The fact-check result above the memo, with risks and the economy.", 6.3),
             ("Reliability and Sources", "reliability", "The score breakdown and every source used.", 6.3),
             ("Recent Headlines", "headlines", "Headlines with publisher, date and tone.", 6.3),
             ("Failure Handling", "failure", "Missing data is stated openly and the score is capped.", 6.3),
@@ -372,18 +387,21 @@ def pages():
 def conclusion():
     h1("Milestone 6: Conclusion")
     para("The Research Desk shows how a task can be split between cooperating agents: three collect evidence in "
-         "parallel, one writes it up, and a separate rule-based module judges how far it can be trusted. Failures are "
+         "parallel, one writes it up, one checks the writing and can send it back, and a rule-based module judges how "
+         "far the evidence can be trusted. Failures are "
          "visible rather than hidden, and the application keeps working when a key or a data source is missing.")
     h2("Limitations")
     bullets(["Yahoo Finance is reached through an unofficial library and can change without notice.",
-             "News tone is a keyword count, not a trained sentiment model.",
+             "Headline tone and relevance are model judgements made from titles only, not full articles.",
+             "The fact check can miss an error or question a correct statement; matching a number does not prove it "
+             "is used correctly.",
              "News for non-US companies is sparse, and Yahoo sometimes tags an unrelated company.",
              "Economic indicators cover only the United States.",
              "There are no user accounts; the history is shared by everyone using one server.",
              "The language model can still make mistakes, so figures should be checked against the sources."])
     h2("Future Scope")
     bullets(["A fundamentals agent for earnings and balance sheet data.", "Indian economic indicators for .NS tickers.",
-             "A financial sentiment model in place of the keyword count.", "User accounts and watchlists.",
+             "Reading full articles instead of titles only.", "User accounts and watchlists.",
              "Side-by-side comparison of two companies."])
 
 

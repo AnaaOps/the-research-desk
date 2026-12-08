@@ -8,9 +8,11 @@
         "market": "done",
         "news": "done",
         "macro": "done",
-        "synthesis": "done"
+        "synthesis": "done",
+        "verify": "done"
       },
-      "written_by": "openai/gpt-oss-120b"
+      "written_by": "openai/gpt-oss-120b",
+      "fact_check": "passed"
     },
     "ZZZY": {
       "score": 46,
@@ -18,23 +20,27 @@
         "market": "failed",
         "news": "failed",
         "macro": "done",
-        "synthesis": "done"
+        "synthesis": "done",
+        "verify": "done"
       },
-      "written_by": "openai/gpt-oss-120b"
+      "written_by": "openai/gpt-oss-120b",
+      "fact_check": "passed"
     },
     "TCS.NS": {
-      "score": 72,
+      "score": 76,
       "agents": {
         "market": "done",
         "news": "done",
         "macro": "done",
-        "synthesis": "done"
+        "synthesis": "done",
+        "verify": "done"
       },
-      "written_by": "openai/gpt-oss-120b"
+      "written_by": "openai/gpt-oss-120b",
+      "fact_check": "passed"
     }
   },
   "tests": [
-    "................................                                         [100%]",
-    "32 passed in 0.09s"
+    "........................................                                 [100%]",
+    "40 passed in 0.13s"
   ]
 }

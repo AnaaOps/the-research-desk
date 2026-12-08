@@ -17,7 +17,7 @@ def create_job(ticker: str) -> JobStatus:
         job_id=uuid.uuid4().hex[:12],
         ticker=ticker,
         stage="queued",
-        agents={"market": "pending", "news": "pending", "macro": "pending", "synthesis": "pending"},
+        agents={"market": "pending", "news": "pending", "macro": "pending", "synthesis": "pending", "verify": "pending"},
     )
     _jobs[job.job_id] = job
     while len(_jobs) > MAX_JOBS_IN_MEMORY:
