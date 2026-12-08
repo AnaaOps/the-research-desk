@@ -1,7 +1,7 @@
 const { useState, useEffect, useRef } = React;
 const html = htm.bind(React.createElement);
 
-const STEPS = [["market", "Prices"], ["news", "News"], ["macro", "Economy"], ["synthesis", "Memo"]];
+const STEPS = [["market", "Prices"], ["news", "News"], ["macro", "Economy"], ["synthesis", "Memo"], ["verify", "Fact check"]];
 const STEP_TEXT = { pending: "waiting", running: "working", done: "done", failed: "failed" };
 const EXAMPLES = [["AAPL", "Apple"], ["MSFT", "Microsoft"], ["GOOGL", "Alphabet"], ["TSLA", "Tesla"],
                   ["RELIANCE.NS", "Reliance"], ["TCS.NS", "TCS"]];
@@ -102,6 +102,22 @@ function Evidence({ job }) {
   </section>`;
 }
 
+function FactCheck({ check }) {
+  if (!check || check.status === "skipped") return null;
+  const text = {
+    passed: "Fact check passed: the figures and claims match the collected data.",
+    revised: `Fact check: the first draft had ${check.fixed.length} problem(s), so the memo was rewritten and now passes.`,
+    flagged: "Fact check: please verify these points against the sources.",
+  }[check.status];
+  const list = check.status === "revised" ? check.fixed : check.issues;
+  return html`<div id="factcheck" class=${"check " + check.status}>
+    <p>${text}</p>
+    ${list.length > 0 && (check.status === "flagged"
+      ? html`<ul>${list.map((x) => html`<li key=${x}>${x}</li>`)}</ul>`
+      : html`<details><summary>What was fixed</summary><ul>${list.map((x) => html`<li key=${x}>${x}</li>`)}</ul></details>`)}
+  </div>`;
+}
+
 function Report({ job }) {
   const { memo, data } = job;
   const m = data.market || {}, n = data.news || {}, e = data.macro || {};
@@ -139,6 +155,7 @@ function Report({ job }) {
       <h2>Research memo</h2>
       <p class="muted small">${date(job.created_at)} · ${memo.written_by === "template"
         ? "Filled in from a fixed template" : `Written by ${memo.written_by} from the data on this page`}</p>
+      <${FactCheck} check=${job.verification} />
       <div class="split wide">
         <div class="prose">
           <p class="lead">${memo.final_summary}</p>
@@ -160,6 +177,8 @@ function Report({ job }) {
 
     ${n.headlines && html`<section id="news">
       <h2>News</h2>
+      ${n.sentiment_method && html`<p class="muted small">Tone judged by ${n.sentiment_method === "AI model" ? "an AI model" : "a keyword count"}.${
+        n.unrelated_removed ? ` ${n.unrelated_removed} unrelated article(s) removed.` : ""}</p>`}
       <ul class="headlines">${n.headlines.map((h, i) => {
         const source = job.sources.find((s) => s.url === h.url);
         return html`<li key=${i}>

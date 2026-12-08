@@ -52,6 +52,8 @@ The 15 most recent saved reports.
 ### `GET /api/research/{job_id}`
 Poll this every 1 to 2 seconds. Returns HTTP 404 if the job id is unknown.
 
+`verification.status` is `passed`, `revised`, `flagged` or `skipped` (no LLM).
+
 `stage` moves through: `queued` -> `collecting` -> `analysing` -> `memo_ready` (or `failed`).
 `agents` shows each agent as `pending`, `running`, `done` or `failed`, which the frontend can use for a progress display.
 
@@ -91,8 +93,12 @@ Example (shortened):
 | News | Finnhub (primary), Yahoo Finance (fallback) | Finnhub: last 7 days. Yahoo: last 45 days, only articles tagged with the ticker |
 | Macro | FRED | Federal funds rate, CPI (shown as year-over-year inflation), unemployment |
 
-News sentiment is a simple keyword count (positive / neutral / negative). It is a rough indicator,
-not a real sentiment model.
+With an LLM key, the model labels each headline (positive / neutral / negative) and removes articles that
+are not about the company. Without one, tone is a simple keyword count.
+
+## Fact check
+After synthesis, `agents/verifier.py` checks that every number in the memo appears in the evidence and asks
+the model to find wrong claims. Problems trigger one rewrite; anything left is shown as flagged.
 
 ## Reliability score
 The score (0 to 100) describes **how good the evidence is**. It says nothing about whether a stock will rise or fall.
@@ -119,7 +125,7 @@ backend/
 ├── app/
 │   ├── main.py              API endpoints, rate limit, serves the web page
 │   ├── graph.py             LangGraph workflow (3 agents in parallel -> synthesis)
-│   ├── agents/              market.py, news.py, macro.py, synthesis.py
+│   ├── agents/              market.py, news.py, macro.py, synthesis.py, verifier.py
 │   ├── llm.py               Groq / Anthropic calls
 │   ├── database.py          SQLite: reports, agent_results, sources
 │   ├── export.py            memo download
@@ -149,7 +155,8 @@ Also try a fake ticker such as `ZZZY`. It should finish with failed agents, read
 
 ## Known limitations
 - Yahoo Finance data comes from an unofficial library and can break without warning.
-- Sentiment is keyword-based and often returns "neutral".
+- Sentiment and relevance are judged from headline titles only.
+- The fact check can miss errors; check figures against the sources.
 - News for non-US tickers is sparse and sometimes mis-tagged by Yahoo.
 - Economic indicators are for the United States only.
 - No user accounts: history is shared by everyone using one server.

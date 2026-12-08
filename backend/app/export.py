@@ -9,6 +9,11 @@ def to_markdown(job: JobStatus) -> str:
     for title, text in (("Market overview", m.market_overview), ("News summary", m.news_summary),
                         ("Economic context", m.economic_context), ("Summary", m.final_summary)):
         lines += [f"## {title}", text, ""]
+    v = job.verification
+    if v and v.status != "skipped":
+        lines += ["## Fact check", {"passed": "No problems found.", "revised": "Rewritten once after the check.",
+                                    "flagged": "Unresolved points are listed below."}[v.status]]
+        lines += [f"- {x}" for x in v.issues] + [""]
     lines += ["## Risks"] + [f"- {x}" for x in m.risks] + [""]
     if m.disagreements:
         lines += ["## Disagreements between sources"] + [f"- {x}" for x in m.disagreements] + [""]

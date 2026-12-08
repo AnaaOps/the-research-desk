@@ -1,9 +1,9 @@
 """Synthesis agent: turns the three agents' evidence into one memo."""
 import json
-import re
 from typing import Dict, List, Optional, Tuple
 
 from .. import llm
+from ..llm import extract_json
 from ..schemas import AgentResult, Memo
 
 SYSTEM = (
@@ -20,25 +20,6 @@ SYSTEM = (
     "Return ONLY JSON with keys: market_overview, news_summary, economic_context, final_summary, "
     "risks (list of strings), disagreements (list of strings)."
 )
-
-
-def extract_json(text: str) -> dict:
-    """Parse JSON from an LLM reply, with or without markdown fences or extra words."""
-    candidates = [text]
-    fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", text)
-    if fence:
-        candidates.append(fence.group(1))
-    braces = re.search(r"\{[\s\S]*\}", text)
-    if braces:
-        candidates.append(braces.group(0))
-    for c in candidates:
-        try:
-            value = json.loads(c.strip())
-            if isinstance(value, dict):
-                return value
-        except json.JSONDecodeError:
-            continue
-    raise ValueError("Could not extract valid JSON from the model reply")
 
 
 def find_disagreements(res: Dict[str, AgentResult]) -> List[str]:
@@ -97,7 +78,7 @@ def _template(ticker: str, res: Dict[str, AgentResult]) -> Memo:
                 risks=risks, disagreements=find_disagreements(res))
 
 
-def _evidence(res: Dict[str, AgentResult]) -> dict:
+def evidence_for(res: Dict[str, AgentResult]) -> dict:
     """What the LLM sees: findings only, without the long price history."""
     out = {}
     for name, r in res.items():
@@ -109,13 +90,18 @@ def _evidence(res: Dict[str, AgentResult]) -> dict:
     return out
 
 
-def run_synthesis(ticker: str, res: Dict[str, AgentResult]) -> Tuple[Memo, Optional[str]]:
+def run_synthesis(ticker: str, res: Dict[str, AgentResult],
+                  feedback: Optional[List[str]] = None) -> Tuple[Memo, Optional[str]]:
     """Returns (memo, error). The error is set when the LLM was tried and failed."""
     model = llm.active_model()
     if not model or not any(r.ok for r in res.values()):
         return _template(ticker, res), None
     try:
-        reply = llm.complete(SYSTEM, f"Ticker: {ticker}\nEvidence:\n{json.dumps(_evidence(res))}")
+        request = f"Ticker: {ticker}\nEvidence:\n{json.dumps(evidence_for(res))}"
+        if feedback:
+            request += ("\nA fact checker rejected your previous draft. Fix these problems, and only quote numbers "
+                        "that appear in the evidence:\n- " + "\n- ".join(feedback))
+        reply = llm.complete(SYSTEM, request)
         data = extract_json(reply)
         data.pop("disclaimer", None)          # the disclaimer is fixed, never model-written
         data["written_by"] = model

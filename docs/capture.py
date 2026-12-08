@@ -55,7 +55,8 @@ def main():
                 full = httpx.get(f"{BASE}/api/research/{job['job_id']}").json()
                 info["runs"][full["ticker"]] = {
                     "score": full["reliability"]["score"], "agents": full["agents"],
-                    "written_by": full["memo"]["written_by"]}
+                    "written_by": full["memo"]["written_by"],
+                    "fact_check": (full.get("verification") or {}).get("status", "-")}
 
             page.goto(BASE)
             page.wait_for_selector("form")
