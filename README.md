@@ -4,7 +4,7 @@ Multi-agent investment research assistant. A user enters a stock ticker, three r
 collect market, news and economic data in parallel, a fourth agent combines the evidence into a
 short memo, and a reliability module scores how good that evidence is.
 
-**CA-2 Project** | Department of CSE (Artificial Intelligence), KIET Group of Institutions
+**ESE Project** | Department of CSE (Artificial Intelligence), KIET Group of Institutions
 
 > For research purposes only. This is not financial advice, and it does not predict prices or give buy/sell calls.
 
