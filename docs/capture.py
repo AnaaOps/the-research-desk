@@ -72,10 +72,10 @@ def main():
             shot("progress")
             finished()
             shot("report_top")
-            shot("memo", page.locator(".columns > div > section").first)
-            shot("reliability", page.locator("aside"))
-            if page.locator(".headlines").count():
-                shot("headlines", page.locator("section", has=page.locator(".headlines")))
+            shot("memo", page.locator("#memo"))
+            shot("reliability", page.locator("#evidence"))
+            if page.locator("#news").count():
+                shot("headlines", page.locator("#news"))
 
             research("ZZZY")
             finished()
