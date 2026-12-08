@@ -99,7 +99,10 @@ def run_news(ticker: str) -> AgentResult:
                 errors.append("Finnhub returned no recent company news; used Yahoo Finance instead.")
                 used_fallback = True
         except FinnhubError as e:
-            errors.append(f"{e}; used Yahoo Finance instead.")
+            reason = str(e)
+            if "HTTP 403" in reason and "." in ticker:     # exchange suffix, e.g. TCS.NS
+                reason = "Finnhub's free plan does not cover this exchange"
+            errors.append(f"{reason}; used Yahoo Finance instead.")
             used_fallback = True
         except Exception as e:
             errors.append(f"Finnhub error: {e}; used Yahoo Finance instead.")
