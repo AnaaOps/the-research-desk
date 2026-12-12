@@ -30,6 +30,15 @@ const money = (n) => (n === undefined ? "–" : n.toLocaleString("en-US", { mini
 const compact = (n) => (n === undefined ? "–" : new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 2 }).format(n));
 const signed = (n) => (n > 0 ? "+" : "") + n.toFixed(2);
 
+const chartDateTime = (s) => {
+  const d = new Date(s);
+  if (!s || isNaN(d)) return "";
+  const label = date(s);
+  return typeof s === "string" && /[T ]\d{2}:\d{2}/.test(s)
+    ? `${label} · ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`
+    : label;
+};
+
 function Link({ url, children }) {
   return safeUrl(url) ? html`<a href=${url} target="_blank" rel="noreferrer">${children}</a>` : html`<span>${children}</span>`;
 }
@@ -120,18 +129,51 @@ function WorkspaceHeader({ page, ticker, setTicker, busy, research }) {
 function PriceChart({ points }) {
   const [range, setRange] = useState("6M");
   const [hover, setHover] = useState(null);
+  const [size, setSize] = useState({ width: 1000, height: 320 });
+  const svgRef = useRef(null);
+  useEffect(() => {
+    const node = svgRef.current;
+    if (!node) return;
+    const updateSize = () => {
+      const box = svgRef.current?.getBoundingClientRect();
+      if (!box) return;
+      const width = Math.max(1, Math.round(box.width));
+      const height = Math.max(1, Math.round(box.height));
+      setSize((current) => current.width === width && current.height === height
+        ? current : { width, height });
+    };
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateSize);
+    if (observer) observer.observe(node);
+    else window.addEventListener("resize", updateSize);
+    updateSize();
+    return () => {
+      if (observer) observer.disconnect();
+      else window.removeEventListener("resize", updateSize);
+    };
+  }, [Boolean(points && points.length >= 2)]);
   if (!points || points.length < 2) return html`<p class="muted">No price history.</p>`;
   const data = points.slice(-Math.min(points.length, RANGES.find((r) => r[0] === range)[1]));
-  const W = 640, H = 270, L = 6, R = 58, T = 10, B = 24;
+  const W = size.width, H = size.height, L = 8, R = 70, T = 12, B = 26;
   const values = data.map((p) => p.close);
   const lo = Math.min(...values), hi = Math.max(...values), span = hi - lo || 1;
   const x = (i) => L + (i / (data.length - 1)) * (W - L - R);
   const y = (v) => T + (1 - (v - lo) / span) * (H - T - B);
-  const line = data.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.close).toFixed(1)}`).join("");
+  const coords = data.map((p, i) => [x(i), y(p.close)]);
+  const line = coords.reduce((path, p1, i) => {
+    if (i === 0) return `M${p1[0].toFixed(1)},${p1[1].toFixed(1)}`;
+    const p0 = coords[i - 1], before = coords[Math.max(0, i - 2)], after = coords[Math.min(coords.length - 1, i + 1)];
+    const c1x = p0[0] + (p1[0] - before[0]) / 6;
+    const c1y = p0[1] + (p1[1] - before[1]) / 6;
+    const c2x = p1[0] - (after[0] - p0[0]) / 6;
+    const c2y = p1[1] - (after[1] - p0[1]) / 6;
+    return `${path}C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${p1[0].toFixed(1)},${p1[1].toFixed(1)}`;
+  }, "");
   const change = ((data[data.length - 1].close - data[0].close) / data[0].close) * 100;
   const onMove = (e) => {
     const box = e.currentTarget.getBoundingClientRect();
-    const i = Math.round(((((e.clientX - box.left) / box.width) * W - L) / (W - L - R)) * (data.length - 1));
+    const svgX = ((e.clientX - box.left) / box.width) * W;
+    const plotX = Math.max(L, Math.min(W - R, svgX));
+    const i = Math.round(((plotX - L) / (W - L - R)) * (data.length - 1));
     setHover(Math.max(0, Math.min(data.length - 1, i)));
   };
   const point = hover === null ? null : data[hover];
@@ -142,8 +184,13 @@ function PriceChart({ points }) {
       <span>${point ? `${date(point.date)}  ·  ${money(point.close)}`
                     : html`<b class=${change < 0 ? "down" : "up"}>${signed(change)}%</b> over this period`}</span>
     </figcaption>
-    <svg viewBox=${`0 0 ${W} ${H}`} role="img" aria-label="Closing price chart" class=${change < 0 ? "fall" : "rise"}
-         onMouseMove=${onMove} onMouseLeave=${() => setHover(null)}>
+    <svg ref=${svgRef} viewBox=${`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Closing price chart" class=${change < 0 ? "fall" : "rise"}
+         onPointerMove=${onMove} onPointerLeave=${() => setHover(null)}
+         onPointerCancel=${() => setHover(null)}>
+      <defs><linearGradient id="price-area-gradient" x1="0" y1=${T} x2="0" y2=${H - B} gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#089B7B" stop-opacity="0.18" />
+        <stop offset="100%" stop-color="#56C9B0" stop-opacity="0" />
+      </linearGradient></defs>
       ${[0, 0.25, 0.5, 0.75, 1].map((f) => html`<g key=${f}>
         <line class="grid" x1=${L} x2=${W - R} y1=${y(lo + f * span)} y2=${y(lo + f * span)} />
         <text x=${W - R + 8} y=${y(lo + f * span) + 4}>${(lo + f * span).toFixed(span < 10 ? 2 : 0)}</text></g>`)}
@@ -151,8 +198,18 @@ function PriceChart({ points }) {
       <text x=${W - R} y=${H - 6} text-anchor="end">${date(data[data.length - 1].date)}</text>
       <path class="area" d=${`${line}L${x(data.length - 1)},${H - B}L${L},${H - B}Z`} />
       <path class="line" d=${line} />
-      ${point && html`<g><line class="cross" x1=${x(hover)} x2=${x(hover)} y1=${T} y2=${H - B} />
-        <circle cx=${x(hover)} cy=${y(point.close)} r="3.5" /></g>`}
+      ${point && html`<g class="chart-tracking" aria-hidden="true">
+        <line class="crosshair-vertical" x1=${x(hover)} x2=${x(hover)} y1=${T} y2=${H - B} />
+        <line class="crosshair-horizontal" x1=${L} x2=${W - R} y1=${y(point.close)} y2=${y(point.close)} />
+        <circle class="tracking-marker" cx=${x(hover)} cy=${y(point.close)} r="5" />
+        <rect class="tracking-axis-label" x=${W - R + 3} y=${y(point.close) - 9} width=${R - 6} height="18" rx="2" />
+        <text class="tracking-axis-text" x=${W - R + 6} y=${y(point.close) + 4}>${money(point.close)}</text>
+        <g class="tracking-tooltip" transform=${`translate(${Math.max(L, Math.min(W - 184, x(hover) + 12))},${Math.max(T, Math.min(H - B - 50, y(point.close) - 52))})`}>
+          <rect width="174" height="46" rx="3" />
+          <text class="tracking-tooltip-price" x="10" y="18">${money(point.close)}</text>
+          <text class="tracking-tooltip-date" x="10" y="35">${chartDateTime(point.date)}</text>
+        </g>
+      </g>`}
     </svg>
   </figure>`;
 }
