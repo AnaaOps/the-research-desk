@@ -6,6 +6,19 @@ import yfinance as yf
 from ..schemas import AgentResult, Source
 
 
+def _suggest(ticker: str) -> str:
+    """If a bare ticker has no data, check whether the Indian listing (.NS, .BO) exists."""
+    if "." in ticker or "-" in ticker:
+        return ""
+    for suffix in (".NS", ".BO"):
+        try:
+            if not yf.Ticker(ticker + suffix).history(period="5d").empty:
+                return f" Did you mean {ticker}{suffix}?"
+        except Exception:
+            continue
+    return ""
+
+
 def run_market(ticker: str) -> AgentResult:
     try:
         stock = yf.Ticker(ticker)
@@ -13,7 +26,7 @@ def run_market(ticker: str) -> AgentResult:
         if not hist.empty:
             hist = hist.dropna(subset=["Close"])   # today's row can be incomplete
         if hist.empty:
-            return AgentResult(agent="market", ok=False, errors=[f"No price data found for {ticker}."])
+            return AgentResult(agent="market", ok=False, errors=[f"No price data found for {ticker}.{_suggest(ticker)}"])
         close, vol = hist["Close"], hist["Volume"].fillna(0)
         last, first = float(close.iloc[-1]), float(close.iloc[0])
         sma_50 = float(close.tail(50).mean())

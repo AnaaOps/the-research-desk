@@ -347,7 +347,7 @@ function MemoTab({ job, memo }) {
       </section>
       <aside class="memo-aside dashboard-panel">
         <h2>Risks to keep in mind</h2>
-        ${memo.risks.length ? html`<ul>${memo.risks.map((item, i) => html`<li key=${i}>${item}</li>`)}</ul>` : html`<p class="empty-inline">No risks were listed in this memo.</p>`}
+        ${memo.risks.filter((r) => r && r.trim()).length ? html`<ul>${memo.risks.filter((r) => r && r.trim()).map((item, i) => html`<li key=${i}>${item}</li>`)}</ul>` : html`<p class="empty-inline">No risks were listed in this memo.</p>`}
         ${memo.disagreements.length > 0 && html`<div class="memo-disagreements"><h3>Where evidence disagrees</h3>
           <ul>${memo.disagreements.map((item, i) => html`<li key=${i}>${item}</li>`)}</ul></div>`}
       </aside>
@@ -555,7 +555,7 @@ function App() {
         ${page === "about" && html`<div class="page-content"><${About} /></div>`}
       </main>
       <footer class="workspace-footer">
-        <span>A CA-2 project by Anushka Rajput, Alok Kharwar, Arpit and Angelina · CSE (Artificial Intelligence), KIET.</span>
+        <span>An ESE project by Anushka Rajput, Alok Kharwar, Arpit and Angelina · CSE (Artificial Intelligence), KIET.</span>
         <span>For research purposes only. Not financial advice.</span>
       </footer>
     </div>
