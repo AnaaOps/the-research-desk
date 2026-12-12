@@ -14,10 +14,20 @@ const EXAMPLES = [["AAPL", "Apple"], ["MSFT", "Microsoft"], ["GOOGL", "Alphabet"
 const RANGES = [["1M", 22], ["3M", 66], ["6M", Infinity]];
 const NAV_ITEMS = [["research", "Research", "search"], ["history", "History", "history"], ["about", "About", "info"]];
 
-async function api(path, options) {
-  const res = await fetch(path, options);
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    ...options,
+    credentials: "same-origin",
+    headers: { Accept: "application/json", ...(options.headers || {}) },
+  });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : `Request failed (${res.status})`);
+  if (!res.ok) {
+    const detail = typeof body.detail === "string" ? body.detail
+      : Array.isArray(body.detail) ? body.detail.map((item) => item.msg).join(" ") : "";
+    const error = new Error(detail || `Request failed (${res.status})`);
+    error.status = res.status;
+    throw error;
+  }
   return body;
 }
 
@@ -56,6 +66,7 @@ function NavIcon({ name }) {
     search: html`<circle cx="10.5" cy="10.5" r="6.25" /><path d="m15 15 4.25 4.25" />`,
     history: html`<path d="M3.75 12a8.25 8.25 0 1 0 2.4-5.84L3.75 8.5" /><path d="M3.75 4.5v4h4" /><path d="M12 7.5v5l3.1 1.8" />`,
     info: html`<circle cx="12" cy="12" r="8.25" /><path d="M12 11v5" /><path d="M12 7.5h.01" />`,
+    admin: html`<path d="M12 3.2 19 6v5.1c0 4.4-2.9 7.7-7 9.7-4.1-2-7-5.3-7-9.7V6l7-2.8Z" /><path d="m9 11.8 2 2 4-4.2" />`,
   }[name];
   return html`<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor"
     strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">${icon}</svg>`;
@@ -79,7 +90,9 @@ function AgentStatusCards({ job, busy }) {
   </section>`;
 }
 
-function Sidebar({ page, setPage, historyCount, home }) {
+function Sidebar({ page, setPage, historyCount, home, user, onLogout, loggingOut }) {
+  const initials = (user.name || user.email).split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+  const navItems = user.role === "admin" ? [...NAV_ITEMS, ["admin", "Admin", "admin"]] : NAV_ITEMS;
   return html`<aside class="sidebar">
     <a class="brand" href="/" onClick=${home} aria-label="The Research Desk home">
       <span class="brand-mark" aria-hidden="true">RD</span>
@@ -87,7 +100,7 @@ function Sidebar({ page, setPage, historyCount, home }) {
     </a>
     <p class="sidebar-label">WORKSPACE</p>
     <nav class="sidebar-nav" aria-label="Main navigation">
-      ${NAV_ITEMS.map(([key, label, icon]) => html`<button key=${key} type="button"
+      ${navItems.map(([key, label, icon]) => html`<button key=${key} type="button"
         class=${"nav-link " + (page === key ? "active" : "")}
         aria-current=${page === key ? "page" : undefined}
         onClick=${() => setPage(key)}>
@@ -96,8 +109,16 @@ function Sidebar({ page, setPage, historyCount, home }) {
       </button>`)}
     </nav>
     <div class="sidebar-footer">
-      <span class="sidebar-dot" aria-hidden="true"></span>
-      <div><b>Independent research</b><small>Evidence, clearly presented</small></div>
+      <div class="sidebar-account">
+        <span class="sidebar-avatar" aria-hidden="true">${initials}</span>
+        <div class="sidebar-account-copy"><b>${user.name}</b><small>${user.email}</small></div>
+        <button class="sidebar-logout" type="button" onClick=${onLogout} disabled=${loggingOut}
+          aria-label=${loggingOut ? "Signing out" : "Sign out"} title=${loggingOut ? "Signing out" : "Sign out"}>
+          ${loggingOut ? "…" : "Sign out"}
+        </button>
+      </div>
+      <div class="sidebar-note"><span class="sidebar-dot" aria-hidden="true"></span>
+        <div><b>Independent research</b><small>Evidence, clearly presented</small></div></div>
     </div>
   </aside>`;
 }
@@ -107,6 +128,7 @@ function WorkspaceHeader({ page, ticker, setTicker, busy, research }) {
     research: ["Equity research", "Follow price action, company reporting and macro context."],
     history: ["Research archive", "Return to reports saved from previous company research."],
     about: ["About The Research Desk", "A transparent view of market data and supporting evidence."],
+    admin: ["Administration", "Manage visibility into registered accounts and research activity."],
   };
   const [title, description] = headings[page] || headings.research;
   return html`<header class="workspace-header">
@@ -115,14 +137,14 @@ function WorkspaceHeader({ page, ticker, setTicker, busy, research }) {
       <h1>${title}</h1>
       <p>${description}</p>
     </div>
-    <form class="search-form" onSubmit=${(e) => { e.preventDefault(); research(ticker); }}>
+    ${page !== "admin" && html`<form class="search-form" onSubmit=${(e) => { e.preventDefault(); research(ticker); }}>
       <label for="ticker">Ticker symbol</label>
       <div class="search-control">
         <input id="ticker" aria-label="Stock ticker" value=${ticker} maxlength="20" autocomplete="off"
           placeholder="AAPL, MSFT or TCS.NS" onInput=${(e) => setTicker(e.target.value.toUpperCase())} />
         <button class="button" disabled=${busy} type="submit">${busy ? "Working…" : "Research"}</button>
       </div>
-    </form>
+    </form>`}
   </header>`;
 }
 
@@ -505,6 +527,109 @@ function History({ items, open }) {
   </section>`;
 }
 
+function AdminDashboard({ request }) {
+  const requestRef = useRef(request);
+  requestRef.current = request;
+  const [stats, setStats] = useState(null);
+  const [statsLoading, setStatsLoading] = useState(true);
+  const [statsError, setStatsError] = useState("");
+  const [statsRetry, setStatsRetry] = useState(0);
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [usersData, setUsersData] = useState(null);
+  const [usersLoading, setUsersLoading] = useState(true);
+  const [usersError, setUsersError] = useState("");
+  const [usersRetry, setUsersRetry] = useState(0);
+  const pageSize = 10;
+
+  useEffect(() => {
+    let active = true;
+    setStatsLoading(true);
+    setStatsError("");
+    requestRef.current("/api/admin/stats").then((data) => {
+      if (active) setStats(data);
+    }).catch((err) => {
+      if (active) setStatsError(err.message || "Could not load admin statistics.");
+    }).finally(() => {
+      if (active) setStatsLoading(false);
+    });
+    return () => { active = false; };
+  }, [statsRetry]);
+
+  useEffect(() => {
+    let active = true;
+    setUsersLoading(true);
+    setUsersError("");
+    const timer = setTimeout(() => {
+      const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+      if (search.trim()) params.set("search", search.trim());
+      requestRef.current(`/api/admin/users?${params.toString()}`).then((data) => {
+        if (active) setUsersData(data);
+      }).catch((err) => {
+        if (active) setUsersError(err.message || "Could not load the user directory.");
+      }).finally(() => {
+        if (active) setUsersLoading(false);
+      });
+    }, 180);
+    return () => { active = false; clearTimeout(timer); };
+  }, [page, pageSize, search, usersRetry]);
+
+  const totalPages = Math.max(1, usersData?.total_pages || 0);
+  return html`<section class="admin-dashboard" aria-label="Admin dashboard">
+    <div class="admin-stats">
+      <article class="admin-stat content-panel">
+        <p class="eyebrow">REGISTERED USERS</p>
+        ${statsLoading && !stats ? html`<p class="admin-stat-value" role="status">Loading…</p>`
+          : statsError ? html`<p class="admin-stat-error" role="alert">${statsError}</p>`
+          : html`<p class="admin-stat-value">${stats?.total_users ?? "—"}</p>`}
+      </article>
+      <article class="admin-stat content-panel">
+        <p class="eyebrow">RESEARCH REPORTS</p>
+        ${statsLoading && !stats ? html`<p class="admin-stat-value" role="status">Loading…</p>`
+          : statsError ? html`<p class="admin-stat-error" role="alert">Statistics unavailable</p>`
+          : html`<p class="admin-stat-value">${stats?.total_reports ?? "—"}</p>`}
+      </article>
+      ${statsError && html`<button class="button plain admin-retry" type="button" onClick=${() => setStatsRetry((value) => value + 1)}>Retry statistics</button>`}
+    </div>
+
+    <section class="admin-users content-panel">
+      <div class="admin-users-heading">
+        <div><p class="eyebrow">ACCOUNT DIRECTORY</p><h2>Registered users</h2></div>
+        <label class="admin-search"><span>Search name or email</span>
+          <input type="search" value=${search} maxlength="100" placeholder="Search accounts"
+            onInput=${(event) => { setSearch(event.currentTarget.value); setPage(1); }} />
+        </label>
+      </div>
+      ${usersError && html`<div class="alert" role="alert">${usersError}
+        <button class="text admin-retry-link" type="button" onClick=${() => setUsersRetry((value) => value + 1)}>Try again</button>
+      </div>`}
+      <div class="admin-table-wrap">
+        <table class="list admin-table">
+          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Signup date</th><th class="num">Reports</th></tr></thead>
+          <tbody>
+            ${usersLoading && html`<tr><td class="admin-table-state" colspan="5" role="status">Loading users…</td></tr>`}
+            ${!usersLoading && !usersError && usersData?.users.length === 0 && html`<tr><td class="admin-table-state" colspan="5">${search.trim() ? "No users match that search." : "No registered users yet."}</td></tr>`}
+            ${!usersLoading && usersData?.users.map((item) => html`<tr key=${item.id}>
+              <td class="admin-user-name">${item.name}</td><td>${item.email}</td>
+              <td><span class=${"admin-role " + (item.role === "admin" ? "is-admin" : "")}>${item.role}</span></td>
+              <td>${date(item.created_at)}</td><td class="num">${item.report_count}</td>
+            </tr>`)}
+          </tbody>
+        </table>
+      </div>
+      <footer class="admin-pagination">
+        <span>${usersData ? `${usersData.total} accounts` : " "}</span>
+        <div><span>Page ${usersData?.page || page} of ${totalPages}</span>
+          <button class="button plain" type="button" disabled=${page <= 1 || usersLoading}
+            onClick=${() => setPage((value) => Math.max(1, value - 1))} aria-label="Previous page">Previous</button>
+          <button class="button plain" type="button" disabled=${!usersData || page >= totalPages || usersLoading}
+            onClick=${() => setPage((value) => value + 1)} aria-label="Next page">Next</button>
+        </div>
+      </footer>
+    </section>
+  </section>`;
+}
+
 function About() {
   return html`<section class="about-grid">
     <article class="content-panel about-main">
@@ -527,6 +652,125 @@ function About() {
   </section>`;
 }
 
+function AuthPage({ onAuthenticate }) {
+  const [mode, setMode] = useState("signin");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const signupMode = mode === "signup";
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setError("");
+    const cleanEmail = email.trim();
+    if (signupMode && !name.trim()) return setError("Enter your name to create an account.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) return setError("Enter a valid email address.");
+    if (signupMode && password.length < 12) return setError("Use at least 12 characters for your password.");
+    if (!password) return setError("Enter your password.");
+
+    setBusy(true);
+    try {
+      await onAuthenticate(mode, signupMode
+        ? { name: name.trim(), email: cleanEmail, password }
+        : { email: cleanEmail, password });
+    } catch (err) {
+      setError(err.message || "We couldn't sign you in. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return html`<main class="auth-page">
+    <div class="auth-shell">
+      <header class="auth-header">
+        <a class="auth-brand" href="/" aria-label="The Research Desk">
+          <span class="brand-mark" aria-hidden="true">RD</span>
+          <span class="brand-name">The Research Desk<small>EQUITY RESEARCH</small></span>
+        </a>
+        <span class="auth-header-note">A considered view of the market</span>
+      </header>
+
+      <section class="auth-frame" aria-label=${signupMode ? "Create your account" : "Sign in to your account"}>
+        <aside class="auth-story">
+          <p class="eyebrow">RESEARCH, WITH ITS EVIDENCE IN VIEW</p>
+          <h1>Read the company.<br />Follow the evidence.</h1>
+          <p class="auth-story-copy">Market prices, company reporting and economic context, brought together in one thoughtful research workspace.</p>
+          <div class="auth-story-rule"></div>
+          <div class="auth-story-points">
+            <div><span>01</span><p><b>See what moved</b><small>Price action and the context around it.</small></p></div>
+            <div><span>02</span><p><b>Trace every claim</b><small>Sources stay close to the research.</small></p></div>
+            <div><span>03</span><p><b>Keep your work</b><small>Your reports, in your own workspace.</small></p></div>
+          </div>
+          <span class="auth-story-mark" aria-hidden="true">RD</span>
+        </aside>
+
+        <section class="auth-form-panel">
+          <div class="auth-mode-switch" role="group" aria-label="Account access">
+            <button type="button" class=${"auth-mode " + (!signupMode ? "active" : "")}
+              aria-pressed=${!signupMode} onClick=${() => { setMode("signin"); setError(""); }}>Sign in</button>
+            <button type="button" class=${"auth-mode " + (signupMode ? "active" : "")}
+              aria-pressed=${signupMode} onClick=${() => { setMode("signup"); setError(""); }}>Create account</button>
+          </div>
+          <p class="eyebrow auth-form-eyebrow">${signupMode ? "YOUR RESEARCH DESK" : "WELCOME BACK"}</p>
+          <h2 id="auth-title">${signupMode ? "Make this space yours." : "Continue your research."}</h2>
+          <p class="auth-intro">${signupMode
+            ? "Create an account to save and return to your research."
+            : "Sign in to pick up where your evidence left off."}</p>
+
+          <form class="auth-form" onSubmit=${submit} noValidate>
+            ${signupMode && html`<div class="auth-field">
+              <label for="auth-name">Name</label>
+              <input id="auth-name" class="auth-input" type="text" name="name" value=${name} maxlength="100"
+                autocomplete="name" required onInput=${(event) => setName(event.currentTarget.value)} />
+            </div>`}
+            <div class="auth-field">
+              <label for="auth-email">Email address</label>
+              <input id="auth-email" class="auth-input" type="email" name="email" value=${email} maxlength="254"
+                autocomplete="email" required onInput=${(event) => setEmail(event.currentTarget.value)} />
+            </div>
+            <div class="auth-field">
+              <div class="auth-label-row"><label for="auth-password">Password</label>
+                ${signupMode && html`<span>12 characters or more</span>`}</div>
+              <input id="auth-password" class="auth-input" type="password" name="password" value=${password}
+                minlength=${signupMode ? 12 : 1} maxlength="128"
+                autocomplete=${signupMode ? "new-password" : "current-password"} required
+                onInput=${(event) => setPassword(event.currentTarget.value)} />
+            </div>
+            ${error && html`<div class="auth-error" role="alert">${error}
+              ${signupMode && error.toLowerCase().includes("already exists") && html`<button type="button"
+                onClick=${() => { setMode("signin"); setError(""); }}>Go to sign in</button>`}
+            </div>`}
+            <button class="button auth-submit" type="submit" disabled=${busy}>
+              ${busy ? (signupMode ? "Creating your account…" : "Signing you in…")
+                : (signupMode ? "Create account" : "Sign in to your desk")}
+              ${!busy && html`<span aria-hidden="true">→</span>`}
+            </button>
+          </form>
+          <p class="auth-note">For research purposes only. Not financial advice.</p>
+        </section>
+      </section>
+      <footer class="auth-footer"><span>THE RESEARCH DESK</span><span>Evidence, clearly presented.</span></footer>
+    </div>
+  </main>`;
+}
+
+function AuthLoading({ error, onRetry }) {
+  return html`<main class="auth-page auth-loading-page">
+    <div class="auth-loading-card">
+      <a class="auth-brand" href="/" aria-label="The Research Desk">
+        <span class="brand-mark" aria-hidden="true">RD</span>
+        <span class="brand-name">The Research Desk<small>EQUITY RESEARCH</small></span>
+      </a>
+      ${error ? html`<p class="auth-error" role="alert">${error}</p>
+        <button class="button auth-submit" type="button" onClick=${onRetry}>Try again</button>`
+        : html`<div class="auth-loading-state" role="status"><span class="auth-spinner"></span>
+          <p>Checking your research desk…</p></div>`}
+    </div>
+  </main>`;
+}
+
 function App() {
   const [ticker, setTicker] = useState("");
   const [job, setJob] = useState(null);
@@ -535,9 +779,148 @@ function App() {
   const [history, setHistory] = useState([]);
   const [health, setHealth] = useState(null);
   const [page, setPage] = useState("research");
+  const [authState, setAuthState] = useState("checking");
+  const [authError, setAuthError] = useState("");
+  const [user, setUser] = useState(null);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const csrfToken = useRef("");
   const run = useRef(0);   // a newer request makes older polling loops stop
 
-  const loadHistory = () => api("/api/history").then(setHistory).catch(() => {});
+  async function refreshCsrf() {
+    const result = await api("/api/auth/csrf");
+    csrfToken.current = result.csrf_token;
+    return result.csrf_token;
+  }
+
+  async function authPost(path, payload, retry = true) {
+    const token = csrfToken.current || await refreshCsrf();
+    try {
+      return await api(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": token },
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      if (err.status === 403 && retry) {
+        await refreshCsrf();
+        return authPost(path, payload, false);
+      }
+      throw err;
+    }
+  }
+
+  function clearPrivateState() {
+    run.current++;
+    setTicker(""); setJob(null); setHistory([]); setHealth(null); setError(""); setBusy(false); setPage("research");
+  }
+
+  async function expireSession() {
+    clearPrivateState();
+    csrfToken.current = "";
+    setUser(null);
+    setAuthState("anonymous");
+    setAuthError("");
+    refreshCsrf().catch(() => {});
+  }
+
+  async function privateApi(path, options = {}, retryCsrf = true) {
+    const method = (options.method || "GET").toUpperCase();
+    const stateChanging = !["GET", "HEAD", "OPTIONS"].includes(method);
+    let requestOptions = options;
+    if (stateChanging) {
+      const token = csrfToken.current || await refreshCsrf();
+      requestOptions = { ...options, headers: { ...(options.headers || {}), "X-CSRF-Token": token } };
+    }
+    try {
+      return await api(path, requestOptions);
+    } catch (err) {
+      if (err.status === 403 && stateChanging && retryCsrf) {
+        await refreshCsrf();
+        return privateApi(path, options, false);
+      }
+      if (err.status === 401) await expireSession();
+      throw err;
+    }
+  }
+
+  async function loadHistory() {
+    try { setHistory(await privateApi("/api/history")); } catch (_) {}
+  }
+
+  async function openRequestedReport() {
+    const query = new URLSearchParams(location.search);
+    if (query.get("job")) {
+      const jobId = encodeURIComponent(query.get("job"));
+      follow(() => privateApi(`/api/research/${jobId}`));
+    } else if (query.get("ticker")) {
+      research(query.get("ticker"));
+    }
+  }
+
+  function initializeWorkspace() {
+    loadHistory();
+    api("/api/health").then(setHealth).catch(() => {});
+    openRequestedReport();
+  }
+
+  async function restoreSession() {
+    setAuthState("checking");
+    setAuthError("");
+    try {
+      const currentUser = await api("/api/auth/me");
+      await refreshCsrf();
+      setUser(currentUser);
+      setAuthState("authenticated");
+      initializeWorkspace();
+    } catch (err) {
+      clearPrivateState();
+      setUser(null);
+      csrfToken.current = "";
+      if (err.status === 401) {
+        try {
+          await refreshCsrf();
+          setAuthState("anonymous");
+        } catch (_) {
+          setAuthError("We couldn't prepare a secure sign-in. Please try again.");
+          setAuthState("error");
+        }
+      } else {
+        setAuthError(err.message === "Failed to fetch"
+          ? "Cannot reach the Research Desk. Check your connection and try again."
+          : "We couldn't restore your session. Please try again.");
+        setAuthState("error");
+      }
+    }
+  }
+
+  async function authenticate(mode, payload) {
+    const endpoint = mode === "signin" ? "login" : "signup";
+    const currentUser = await authPost(`/api/auth/${endpoint}`, payload);
+    csrfToken.current = ""; // login/signup changes the session; replace the anonymous CSRF token
+    await refreshCsrf();
+    setUser(currentUser);
+    setAuthError("");
+    setAuthState("authenticated");
+    initializeWorkspace();
+  }
+
+  async function logout() {
+    setLoggingOut(true);
+    setError("");
+    try {
+      await privateApi("/api/auth/logout", { method: "POST" });
+      clearPrivateState();
+      setUser(null);
+      setAuthState("anonymous");
+      csrfToken.current = "";
+      try { await refreshCsrf(); }
+      catch (_) { setAuthError("You are signed out. Refresh the page to sign in again."); }
+    } catch (err) {
+      setError(err.message || "We couldn't sign you out. Please try again.");
+    } finally {
+      setLoggingOut(false);
+    }
+  }
 
   async function follow(start) {
     const mine = ++run.current;
@@ -548,7 +931,7 @@ function App() {
         setJob(current);
         if (current.stage === "memo_ready" || current.stage === "failed") break;
         await new Promise((r) => setTimeout(r, 1000));
-        current = await api(`/api/research/${current.job_id}`);
+        current = await privateApi(`/api/research/${current.job_id}`);
       }
     } catch (e) {
       if (mine === run.current) setError(e.message === "Failed to fetch" ? "Cannot reach the server. Is it running?" : e.message);
@@ -561,23 +944,25 @@ function App() {
     if (!value) return setError("Type a ticker first, for example AAPL.");
     setTicker(value);
     setPage("research");
-    follow(() => api("/api/research", { method: "POST", headers: { "Content-Type": "application/json" },
-                                        body: JSON.stringify({ ticker: value }) }));
+    follow(() => privateApi("/api/research", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                 body: JSON.stringify({ ticker: value }) }));
   };
 
-  const open = (h) => { setTicker(h.ticker); setPage("research"); follow(() => api(`/api/research/${h.job_id}`)); window.scrollTo(0, 0); };
+  const open = (h) => { setTicker(h.ticker); setPage("research"); follow(() => privateApi(`/api/research/${h.job_id}`)); window.scrollTo(0, 0); };
   const home = (e) => { e.preventDefault(); run.current++; setJob(null); setError(""); setBusy(false); setTicker(""); setPage("research"); };
 
   useEffect(() => {
-    loadHistory();
-    api("/api/health").then(setHealth).catch(() => {});
-    const q = new URLSearchParams(location.search);
-    if (q.get("job")) follow(() => api(`/api/research/${encodeURIComponent(q.get("job"))}`));
-    else if (q.get("ticker")) research(q.get("ticker"));
+    restoreSession();
   }, []);
 
+  if (authState === "checking" || authState === "error") {
+    return html`<${AuthLoading} error=${authState === "error" ? authError : ""} onRetry=${restoreSession} />`;
+  }
+  if (authState === "anonymous") return html`<${AuthPage} onAuthenticate=${authenticate} />`;
+
   return html`<div class="app-shell">
-    <${Sidebar} page=${page} setPage=${setPage} historyCount=${history.length} home=${home} />
+    <${Sidebar} page=${page} setPage=${setPage} historyCount=${history.length} home=${home}
+      user=${user} onLogout=${logout} loggingOut=${loggingOut} />
     <div class="workspace">
       <${WorkspaceHeader} page=${page} ticker=${ticker} setTicker=${setTicker} busy=${busy} research=${research} />
       <main class="workspace-main">
@@ -610,6 +995,7 @@ function App() {
         </div>`}
 
         ${page === "about" && html`<div class="page-content"><${About} /></div>`}
+        ${page === "admin" && user?.role === "admin" && html`<div class="page-content"><${AdminDashboard} request=${privateApi} /></div>`}
       </main>
       <footer class="workspace-footer">
         <span>An ESE project by Anushka Rajput, Alok Kharwar, Arpit and Angelina · CSE (Artificial Intelligence), KIET.</span>

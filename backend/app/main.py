@@ -4,17 +4,17 @@ from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from typing import List
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import database, llm
+from . import admin as admin_routes, auth, database, jobs, llm
 from .config import BACKEND_DIR, settings
 from .export import to_markdown
 from .graph import graph
 from .jobs import cache_get, cache_put, create_job, get_job
-from .schemas import HistoryItem, JobStatus, ResearchRequest
+from .schemas import HistoryItem, JobStatus, ResearchRequest, UserResponse
 from .validation import clean_ticker
 
 log = logging.getLogger("research_desk")
@@ -30,7 +30,9 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="The Research Desk API", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
-                   allow_methods=["*"], allow_headers=["*"])
+                   allow_methods=["*"], allow_headers=["*"], allow_credentials=True)
+app.include_router(auth.router)
+app.include_router(admin_routes.router)
 
 
 def _check_rate(ip: str):
@@ -42,7 +44,7 @@ def _check_rate(ip: str):
     q.append(now)
 
 
-def _run(job_id: str, ticker: str):
+def _run(job_id: str, ticker: str, user_id: str):
     job = get_job(job_id)
     try:
         out = graph.invoke({"job_id": job_id, "ticker": ticker})
@@ -55,9 +57,9 @@ def _run(job_id: str, ticker: str):
         if out.get("synthesis_error"):
             job.errors.append(out["synthesis_error"])
         job.stage = "memo_ready"
-        database.save_report(job)
+        database.save_report(job, user_id)
         if any(r.ok for r in results.values()):   # do not cache a total failure
-            cache_put(ticker, job)
+            cache_put(ticker, job, user_id)
     except Exception:
         log.exception("Research job %s failed", job_id)
         job.stage = "failed"
@@ -71,28 +73,29 @@ def health():
 
 
 @app.post("/api/research", response_model=JobStatus, status_code=202)
-def start_research(req: ResearchRequest, bg: BackgroundTasks, request: Request):
+def start_research(req: ResearchRequest, bg: BackgroundTasks, request: Request,
+                   user: UserResponse = Depends(auth.require_authenticated_csrf)):
     ticker = clean_ticker(req.ticker)
-    cached = cache_get(ticker, settings.cache_ttl_seconds)
+    cached = cache_get(ticker, settings.cache_ttl_seconds, user.id)
     if cached:
         return cached
     _check_rate(request.client.host if request.client else "unknown")
-    job = create_job(ticker)
-    bg.add_task(_run, job.job_id, ticker)
+    job = create_job(ticker, user.id)
+    bg.add_task(_run, job.job_id, ticker, user.id)
     return job
 
 
 @app.get("/api/research/{job_id}", response_model=JobStatus)
-def get_research(job_id: str):
-    job = get_job(job_id)
+def get_research(job_id: str, user: UserResponse = Depends(auth.get_current_user)):
+    job = jobs.get_job_for_user(job_id, user.id)
     if not job:
         raise HTTPException(404, "Job not found")
     return job
 
 
 @app.get("/api/research/{job_id}/memo.md", response_class=PlainTextResponse)
-def download_memo(job_id: str):
-    job = get_job(job_id)
+def download_memo(job_id: str, user: UserResponse = Depends(auth.get_current_user)):
+    job = jobs.get_job_for_user(job_id, user.id)
     if not job or not job.memo:
         raise HTTPException(404, "No finished memo for this job")
     return PlainTextResponse(to_markdown(job), media_type="text/markdown", headers={
@@ -100,8 +103,8 @@ def download_memo(job_id: str):
 
 
 @app.get("/api/history", response_model=List[HistoryItem])
-def get_history():
-    return database.history()
+def get_history(user: UserResponse = Depends(auth.get_current_user)):
+    return database.history(user.id)
 
 
 # The web page is served by the same server, so one command runs the whole project.

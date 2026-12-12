@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from app import jobs, main
+from app import auth, jobs, main
 from app.config import settings
 from app.schemas import AgentResult, Source
 
@@ -46,6 +46,7 @@ def isolate(tmp_path, monkeypatch):
         monkeypatch.setattr(settings, key, "")
     jobs.clear()
     main._hits.clear()
+    auth._auth_hits.clear()
 
 
 @pytest.fixture
@@ -64,5 +65,17 @@ def fake_agents(monkeypatch):
 
 @pytest.fixture
 def client():
+    with TestClient(main.app) as c:
+        csrf = c.get("/api/auth/csrf").json()["csrf_token"]
+        registered = c.post("/api/auth/signup", json={"name": "Test User", "email": "test@example.com",
+                                                       "password": "correct horse battery staple"},
+                            headers={"X-CSRF-Token": csrf})
+        assert registered.status_code == 201
+        c.headers.update({"X-CSRF-Token": c.get("/api/auth/csrf").json()["csrf_token"]})
+        yield c
+
+
+@pytest.fixture
+def unauthenticated_client():
     with TestClient(main.app) as c:
         yield c
