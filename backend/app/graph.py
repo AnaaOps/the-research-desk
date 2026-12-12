@@ -62,6 +62,9 @@ def verify_node(state: State):
     _mark(state["job_id"], "verify", "running", "analysing")
     res = {k: state[k] for k in ("market", "news", "macro")}
     rewrites, earlier = state.get("rewrites", 0), state.get("feedback") or []
+    if not res["market"].ok and not res["news"].ok:      # no company data: there is nothing to check against
+        _mark(state["job_id"], "verify", "done")
+        return {"verification": Verification(status="skipped")}
     issues = check_memo(state["memo"], res)
     if issues is None:                                   # template memo: nothing to check
         result = Verification(status="skipped")
