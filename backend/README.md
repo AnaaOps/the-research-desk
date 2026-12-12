@@ -32,6 +32,35 @@ Never commit `.env`. It is listed in `.gitignore`.
 
 ## API
 
+### Authentication
+`GET /api/auth/csrf` returns a short-lived CSRF token. Send it in an `X-CSRF-Token` header with
+`POST /api/auth/signup`, `POST /api/auth/login`, and other state-changing requests. Signup and login
+accept `{ "name", "email", "password" }` and `{ "email", "password" }` respectively; both set an
+HTTP-only session cookie. The cookie is `SameSite=Lax`, has an explicit seven-day expiry by default,
+and is marked `Secure` when `ENVIRONMENT=production` or the request uses HTTPS.
+
+`GET /api/auth/me` returns the current user. `POST /api/auth/logout` requires the CSRF header and
+revokes the current server-side session. The research start, report polling, memo download, and history
+endpoints require authentication. Report history is scoped to the signed-in user. Reports created before
+this migration remain in the database with no owner and are intentionally inaccessible to new accounts.
+
+The frontend login/signup flow obtains CSRF tokens and sends them with authenticated requests.
+
+### Administrator access
+
+Accounts receive the `user` role by default. There is no public role-change or administrator-registration
+endpoint. To promote an existing account, an operator must explicitly run the local command from the
+`backend/` directory. It uses the configured `DATABASE_PATH` (or the default SQLite path), requires the
+account to exist, and never creates an account:
+
+```bash
+cd backend
+python -m app.admin_cli alok12345@gmail.com
+```
+
+Administrator APIs are available only to authenticated users whose current database role is `admin`.
+The user directory returns account metadata and per-user report counts, never report contents or password hashes.
+
 ### `GET /api/health`
 Returns `status`, the LLM model in use (or null) and which data keys are set.
 
@@ -41,7 +70,7 @@ Starts a research job. Returns immediately (HTTP 202) with a `job_id`.
 { "ticker": "AAPL" }
 ```
 - Tickers are checked first. Invalid input such as `bad ticker!` returns HTTP 422.
-- Results are cached for 5 minutes per ticker, so a repeat request may return a finished job at once.
+- Results are cached for 5 minutes per user and ticker, so a repeat request may return that user's finished job.
 
 ### `GET /api/research/{job_id}/memo.md`
 Downloads the finished memo as Markdown.
@@ -146,10 +175,15 @@ python -m pytest
 
 ## Quick manual test
 ```bash
-ID=$(curl -s -X POST http://localhost:8000/api/research -H "Content-Type: application/json" \
-  -d '{"ticker":"MSFT"}' | python3 -c "import sys,json; print(json.load(sys.stdin)['job_id'])")
+CSRF=$(curl -s -c cookies.txt http://localhost:8000/api/auth/csrf | python3 -c "import sys,json; print(json.load(sys.stdin)['csrf_token'])")
+curl -s -c cookies.txt -b cookies.txt -X POST http://localhost:8000/api/auth/signup \
+  -H "Content-Type: application/json" -H "X-CSRF-Token: $CSRF" \
+  -d '{"name":"Research User","email":"user@example.com","password":"a-long-test-password"}'
+CSRF=$(curl -s -b cookies.txt http://localhost:8000/api/auth/csrf | python3 -c "import sys,json; print(json.load(sys.stdin)['csrf_token'])")
+ID=$(curl -s -b cookies.txt -X POST http://localhost:8000/api/research -H "Content-Type: application/json" \
+  -H "X-CSRF-Token: $CSRF" -d '{"ticker":"MSFT"}' | python3 -c "import sys,json; print(json.load(sys.stdin)['job_id'])")
 sleep 10
-curl -s http://localhost:8000/api/research/$ID | python3 -m json.tool
+curl -s -b cookies.txt http://localhost:8000/api/research/$ID | python3 -m json.tool
 ```
 Also try a fake ticker such as `ZZZY`. It should finish with failed agents, readable errors and a lower score.
 
@@ -159,4 +193,5 @@ Also try a fake ticker such as `ZZZY`. It should finish with failed agents, read
 - The fact check can miss errors; check figures against the sources.
 - News for non-US tickers is sparse and sometimes mis-tagged by Yahoo.
 - Economic indicators are for the United States only.
-- No user accounts: history is shared by everyone using one server.
+- The backend auth API is implemented, but frontend login/signup and CSRF integration remain for Phase 2.
+- Authentication rate limits are in memory and are not shared across multiple server workers.
