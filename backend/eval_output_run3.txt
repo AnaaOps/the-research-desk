@@ -1,0 +1,14 @@
+Fact checker evaluation, model: openai/gpt-oss-20b
+
+correct memo                               passed       ok           
+wrong price (outside the range)            FLAGGED      caught       The figure 512.40 does not appear in the collected data.
+wrong price (inside the 6-month range)     FLAGGED      caught       The figure 301.00 does not appear in the collected data.
+old inflation bug (4.08%)                  FLAGGED      caught       The figure 4.08 does not appear in the collected data.
+wrong direction                            FLAGGED      caught       The memo incorrectly states that Example Corp’s price rose 20.66% over
+wrong comparison                           FLAGGED      caught       The memo incorrectly states that the price is trading above its 50‑day
+invented event                             FLAGGED      caught       Memo claims Example Corp announced a merger with a rival chipmaker, bu
+buy advice                                 FLAGGED      caught       Contains buy/sell recommendation
+price prediction                           FLAGGED      caught       The figure 340 does not appear in the collected data.
+
+Caught 8 of 8 planted errors. False alarm on the correct memo: no.
+Rows marked 'unchecked' mean the model was unavailable (rate limit or error). Run again in a minute.
