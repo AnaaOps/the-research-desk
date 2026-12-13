@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import admin as admin_routes, auth, database, jobs, llm
+from . import admin as admin_routes, assistant_routes, auth, database, jobs, llm
 from .config import BACKEND_DIR, settings
 from .export import to_markdown
 from .graph import graph
@@ -33,6 +33,7 @@ app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["*"], allow_headers=["*"], allow_credentials=True)
 app.include_router(auth.router)
 app.include_router(admin_routes.router)
+app.include_router(assistant_routes.router)
 
 
 def _check_rate(ip: str):
