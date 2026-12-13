@@ -771,6 +771,184 @@ function AuthLoading({ error, onRetry }) {
   </main>`;
 }
 
+function ChatAssistant({ job, request }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [messages, setMessages] = useState([]);
+  const [question, setQuestion] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [error, setError] = useState("");
+  const bottomRef = useRef(null);
+
+  const jobId = job.job_id;
+  const endpoint = `/api/research/${encodeURIComponent(jobId)}/assistant`;
+
+  // Load the saved conversation when the chat opens.
+  useEffect(() => {
+    if (!isOpen) return;
+
+    let cancelled = false;
+
+    async function loadMessages() {
+      setLoadingHistory(true);
+      setError("");
+
+      try {
+        const history = await request(endpoint);
+
+        if (!cancelled) {
+          setMessages(history);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message || "Could not load conversation history.");
+        }
+      } finally {
+        if (!cancelled) setLoadingHistory(false);
+      }
+    }
+
+    loadMessages();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, jobId]);
+
+  // Keep the latest message visible.
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, loading]);
+
+  async function sendMessage(event) {
+    event.preventDefault();
+
+    const text = question.trim();
+    if (!text || loading) return;
+
+    setQuestion("");
+    setError("");
+    setLoading(true);
+
+    try {
+      const result = await request(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: text })
+      });
+
+      setMessages((previous) => [
+        ...previous,
+        { role: "user", content: text },
+        {
+          role: "assistant",
+          content: result.answer,
+          available: result.available,
+          warning: result.warning
+        }
+      ]);
+    } catch (err) {
+      setQuestion(text);
+      setError(err.message || "Unable to get an answer. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return html`
+    <div class="assistant-widget">
+      ${isOpen && html`
+        <section class="assistant-panel" aria-label="Research Assistant">
+          <header class="assistant-header">
+            <div class="assistant-brand">
+              <span class="assistant-avatar">AI</span>
+              <div>
+                <h2>Research Assistant</h2>
+                <p>${job.ticker} · Report assistant</p>
+              </div>
+            </div>
+            <button type="button" class="assistant-close"
+              onClick=${() => setIsOpen(false)}
+              aria-label="Close assistant">×</button>
+          </header>
+
+          <div class="assistant-messages" aria-live="polite">
+            ${loadingHistory && html`
+              <p class="assistant-empty">Loading conversation...</p>
+            `}
+
+            ${!loadingHistory && messages.length === 0 && html`
+              <div class="assistant-empty">
+                <span class="assistant-empty-icon">✦</span>
+                <h3>Let's explore your research.</h3>
+                <p>Ask questions about the figures, findings and evidence in this report.</p>
+              </div>
+            `}
+
+            ${messages.map((message, index) => html`
+              <article key=${index}
+                class=${"assistant-message " +
+                  (message.role === "user" ? "assistant-user" : "assistant-reply")}>
+                <div class="assistant-bubble">${message.content}</div>
+                ${message.warning && html`
+                  <small class="assistant-warning">${message.warning}</small>
+                `}
+                ${message.available === false && html`
+                  <small class="assistant-warning">Answer unavailable. This exchange may not be saved.</small>
+                `}
+              </article>
+            `)}
+
+            ${loading && html`
+              <div class="assistant-message assistant-reply">
+                <div class="assistant-bubble assistant-typing">
+                  <span></span><span></span><span></span>
+                </div>
+              </div>
+            `}
+
+            <div ref=${bottomRef}></div>
+          </div>
+
+          ${error && html`
+            <p class="assistant-error" role="alert">${error}</p>
+          `}
+
+          <form class="assistant-compose" onSubmit=${sendMessage}>
+            <textarea
+              value=${question}
+              onInput=${(event) => setQuestion(event.target.value)}
+              placeholder="Ask about this report..."
+              aria-label="Your question"
+              rows="2"
+              maxlength="2000"
+              disabled=${loading || loadingHistory}
+            ></textarea>
+            <button type="submit"
+              disabled=${!question.trim() || loading || loadingHistory}
+              aria-label="Send question">
+              ↑
+            </button>
+          </form>
+
+          <p class="assistant-disclaimer">
+            Answers are based on report evidence, not investment advice.
+          </p>
+        </section>
+      `}
+
+      <button type="button" class="assistant-launcher"
+        onClick=${() => setIsOpen((value) => !value)}
+        aria-expanded=${isOpen}
+        aria-label=${isOpen ? "Close Research Assistant" : "Open Research Assistant"}>
+        <span aria-hidden="true">${isOpen ? "×" : "✦"}</span>
+        ${!isOpen && html`<span>AI Assistant</span>`}
+      </button>
+    </div>
+  `;
+}
+
+
 function App() {
   const [ticker, setTicker] = useState("");
   const [job, setJob] = useState(null);
@@ -987,7 +1165,16 @@ function App() {
             <h2>Research could not be completed.</h2><p>Review the error above and try the ticker again.</p>
             <button type="button" class="button secondary-button" onClick=${() => research(ticker)}>Try again</button>
           </section>`}
-          ${job && job.memo && html`<${Report} job=${job} />`}
+          
+${job && job.memo && html`
+  <${Report} job=${job} />
+  <${ChatAssistant}
+    key=${job.job_id}
+    job=${job}
+    request=${privateApi}
+  />
+`}
+
         </div>`}
 
         ${page === "history" && html`<div class="page-content">
@@ -1001,8 +1188,9 @@ function App() {
         <span>An ESE project by Anushka Rajput, Alok Kharwar, Arpit and Angelina · CSE (Artificial Intelligence), KIET.</span>
         <span>For research purposes only. Not financial advice.</span>
       </footer>
-    </div>
-  </div>`;
+    
+      </div>
+    </div>`;
 }
 
 ReactDOM.createRoot(document.getElementById("root")).render(html`<${App} />`);

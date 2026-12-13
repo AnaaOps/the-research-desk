@@ -54,6 +54,17 @@ CREATE TABLE IF NOT EXISTS sources (
     fetched_at TEXT,
     data_as_of TEXT
 );
+CREATE TABLE IF NOT EXISTS assistant_messages (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    job_id     TEXT NOT NULL REFERENCES reports(job_id) ON DELETE CASCADE,
+    role       TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    content    TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_assistant_messages_report
+ON assistant_messages(user_id, job_id, id);
 CREATE INDEX IF NOT EXISTS idx_reports_created ON reports(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 """
@@ -242,3 +253,70 @@ def history(user_id: str, limit: int = 15) -> List[HistoryItem]:
             "SELECT job_id, ticker, created_at, reliability_score, written_by "
             "FROM reports WHERE user_id = ? ORDER BY created_at DESC LIMIT ?", (user_id, limit)).fetchall()
     return [HistoryItem(job_id=r[0], ticker=r[1], created_at=r[2], score=r[3], written_by=r[4]) for r in rows]
+def add_assistant_message(
+    user_id: str,
+    job_id: str,
+    role: str,
+    content: str,
+) -> None:
+    """Persist one assistant conversation message."""
+    with _connect() as c:
+        c.execute(
+            """
+            INSERT INTO assistant_messages
+                (user_id, job_id, role, content, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (user_id, job_id, role, content, _now()),
+        )
+
+def add_assistant_exchange(
+    user_id: str,
+    job_id: str,
+    question: str,
+    answer: str,
+) -> None:
+    """Save both messages in one transaction."""
+    now = _now()
+
+    with _connect() as c:
+        c.executemany(
+            """
+            INSERT INTO assistant_messages
+                (user_id, job_id, role, content, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            [
+                (user_id, job_id, "user", question, now),
+                (user_id, job_id, "assistant", answer, now),
+            ],
+        )
+
+
+def assistant_history(
+    user_id: str,
+    job_id: str,
+    limit: int = 40,
+) -> list[dict]:
+    """Return recent conversation messages in chronological order."""
+
+    limit = max(1, min(int(limit), 100))
+
+    with _connect() as c:
+        rows = c.execute(
+            """
+            SELECT role, content, created_at
+            FROM assistant_messages
+            WHERE user_id = ? AND job_id = ?
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (user_id, job_id, limit),
+        ).fetchall()
+
+    rows.reverse()
+
+    return [
+        {"role": row[0], "content": row[1], "created_at": row[2]}
+        for row in rows
+    ]

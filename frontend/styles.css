@@ -605,3 +605,251 @@ table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nu
   width: 0 !important;
   height: 0 !important;
 }
+
+/* Research Assistant */
+.assistant-widget {
+  position: fixed;
+  right: 26px;
+  bottom: 25px;
+  z-index: 1000;
+}
+
+.assistant-launcher {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 19px;
+  border: 0;
+  border-radius: 30px;
+  background: var(--navy);
+  color: #fff;
+  font: 600 13px var(--font-body);
+  box-shadow: 0 5px 22px rgba(24, 42, 53, .23);
+  cursor: pointer;
+}
+
+.assistant-launcher > span:first-child {
+  color: #D9A185;
+  font-size: 19px;
+}
+
+.assistant-launcher:hover {
+  background: #294654;
+  transform: translateY(-2px);
+}
+
+.assistant-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(390px, calc(100vw - 32px));
+  height: min(550px, calc(100vh - 115px));
+  margin-bottom: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #FAF9F5;
+  box-shadow: 0 12px 45px rgba(24, 42, 53, .2);
+}
+
+.assistant-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px;
+  background: var(--navy);
+  color: white;
+}
+
+.assistant-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.assistant-avatar {
+  display: grid;
+  place-items: center;
+  width: 37px;
+  height: 37px;
+  border: 1px solid rgba(255,255,255,.25);
+  border-radius: 50%;
+  color: #E2AE91;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.assistant-brand h2 {
+  margin: 0;
+  color: white;
+  font-size: 14px;
+}
+
+.assistant-brand p {
+  margin: 4px 0 0;
+  color: #C5CEC9;
+  font-size: 11px;
+}
+
+.assistant-close {
+  border: 0;
+  background: transparent;
+  color: white;
+  font-size: 25px;
+  cursor: pointer;
+}
+
+.assistant-messages {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  padding: 17px;
+  overflow-y: auto;
+}
+
+.assistant-empty {
+  align-self: center;
+  margin: auto;
+  max-width: 260px;
+  color: var(--muted);
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.assistant-empty h3 {
+  color: var(--ink);
+  font-size: 17px;
+}
+
+.assistant-empty-icon {
+  color: var(--terracotta);
+  font-size: 27px;
+}
+
+.assistant-message {
+  display: flex;
+  flex-direction: column;
+  max-width: 88%;
+}
+
+.assistant-user {
+  align-self: flex-end;
+}
+
+.assistant-reply {
+  align-self: flex-start;
+}
+
+.assistant-bubble {
+  padding: 11px 13px;
+  border-radius: 9px;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.assistant-user .assistant-bubble {
+  border-bottom-right-radius: 2px;
+  background: var(--navy);
+  color: white;
+}
+
+.assistant-reply .assistant-bubble {
+  border: 1px solid var(--line);
+  border-bottom-left-radius: 2px;
+  background: white;
+}
+
+.assistant-warning {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.assistant-typing {
+  display: flex;
+  gap: 5px;
+  padding: 14px;
+}
+
+.assistant-typing span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--terracotta);
+  animation: assistant-bounce .8s infinite alternate;
+}
+
+.assistant-typing span:nth-child(2) { animation-delay: .2s; }
+.assistant-typing span:nth-child(3) { animation-delay: .4s; }
+
+@keyframes assistant-bounce {
+  to { opacity: .3; transform: translateY(-4px); }
+}
+
+.assistant-error {
+  margin: 0 14px 8px;
+  color: #9B493B;
+  font-size: 11px;
+}
+
+.assistant-compose {
+  display: flex;
+  align-items: flex-end;
+  gap: 9px;
+  padding: 12px;
+  border-top: 1px solid var(--line);
+  background: white;
+}
+
+.assistant-compose textarea {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  outline-color: var(--terracotta);
+  color: var(--ink);
+  font: 12px/1.5 var(--font-body);
+}
+
+.assistant-compose button {
+  width: 37px;
+  height: 37px;
+  flex: none;
+  border: 0;
+  border-radius: 5px;
+  background: var(--terracotta);
+  color: white;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.assistant-compose button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+.assistant-disclaimer {
+  margin: 0;
+  padding: 0 12px 10px;
+  background: white;
+  color: var(--muted);
+  font-size: 9px;
+  text-align: center;
+}
+
+@media (max-width: 520px) {
+  .assistant-widget {
+    right: 12px;
+    bottom: 14px;
+  }
+
+  .assistant-panel {
+    height: min(520px, calc(100vh - 90px));
+  }
+}
