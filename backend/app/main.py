@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, database, llm, markets
+from . import assistant_routes, auth, database, llm, markets
 from .config import BACKEND_DIR, settings
 from .export import to_markdown
 from .graph import graph
@@ -32,6 +32,9 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="The Research Desk API", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin],
                    allow_methods=["*"], allow_headers=["*"])
+
+
+app.include_router(assistant_routes.router)
 
 
 def _check_rate(ip: str, limit: int = 0):

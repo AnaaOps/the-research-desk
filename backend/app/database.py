@@ -55,6 +55,15 @@ CREATE TABLE IF NOT EXISTS watchlist (
     added_at TEXT NOT NULL,
     PRIMARY KEY (user_id, ticker)
 );
+CREATE TABLE IF NOT EXISTS assistant_messages (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    job_id     TEXT NOT NULL,
+    role       TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    content    TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_assistant_messages_report ON assistant_messages(user_id, job_id, id);
 CREATE INDEX IF NOT EXISTS idx_reports_created ON reports(created_at DESC);
 """
 
@@ -170,3 +179,27 @@ def watch_add(user_id: int, ticker: str) -> None:
 def watch_remove(user_id: int, ticker: str) -> None:
     with _connect() as c:
         c.execute("DELETE FROM watchlist WHERE user_id = ? AND ticker = ?", (user_id, ticker))
+
+
+# --- report assistant ---------------------------------------------------------------------------------
+
+def user_has_report(user_id: int, job_id: str) -> bool:
+    with _connect() as c:
+        return c.execute("SELECT 1 FROM user_reports WHERE user_id = ? AND job_id = ?", (user_id, job_id)).fetchone() is not None
+
+
+def add_assistant_exchange(user_id: int, job_id: str, question: str, answer: str) -> None:
+    now = now_iso()
+    with _connect() as c:
+        c.executemany("INSERT INTO assistant_messages (user_id, job_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)",
+                      [(user_id, job_id, "user", question, now), (user_id, job_id, "assistant", answer, now)])
+
+
+def assistant_history(user_id: int, job_id: str, limit: int = 40) -> list:
+    """Recent messages for one user and report, oldest first."""
+    limit = max(1, min(int(limit), 100))
+    with _connect() as c:
+        rows = c.execute("SELECT role, content, created_at FROM assistant_messages WHERE user_id = ? AND job_id = ? "
+                         "ORDER BY id DESC LIMIT ?", (user_id, job_id, limit)).fetchall()
+    rows.reverse()
+    return [{"role": r[0], "content": r[1], "created_at": r[2]} for r in rows]
