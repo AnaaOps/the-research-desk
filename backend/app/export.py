@@ -9,6 +9,18 @@ def to_markdown(job: JobStatus) -> str:
     for title, text in (("Market overview", m.market_overview), ("News summary", m.news_summary),
                         ("Economic context", m.economic_context), ("Summary", m.final_summary)):
         lines += [f"## {title}", text, ""]
+    f = job.data.get("fundamentals")
+    if f is not None:
+        lines += ["## Fundamentals"]
+        if f.get("fields"):
+            from .agents.fundamentals import LABELS
+            lines += [f"- {LABELS[k]}: {v:,}" if isinstance(v, (int, float)) else f"- {LABELS[k]}: {v}"
+                      for k, v in f["fields"].items()]
+        lines += [f"- Not available: {', '.join(LABELS[k] for k in f['missing'])}"] if f.get("missing") else []
+        lines += [f"- Rejected as invalid: {LABELS[r['field']]} ({r['reason']})" for r in f.get("rejected", [])]
+        if job.agents.get("fundamentals") == "failed":
+            lines += ["- Could not be loaded from Yahoo Finance."]
+        lines += [""]
     v = job.verification
     if v and v.status != "skipped":
         lines += ["## Fact check", {"passed": "No problems found.", "revised": "Rewritten once after the check.",

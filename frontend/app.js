@@ -1,18 +1,46 @@
 const { useState, useEffect, useRef } = React;
 const html = htm.bind(React.createElement);
 
-const STEPS = [["market", "Prices"], ["news", "News"], ["macro", "Economy"], ["synthesis", "Memo"], ["verify", "Fact check"]];
-const STEP_TEXT = { pending: "waiting", running: "working", done: "done", failed: "failed" };
+const STEPS = [["market", "Prices"], ["news", "News"], ["macro", "Economy"], ["fundamentals", "Fundamentals"],
+               ["synthesis", "Memo"], ["verify", "Fact check"]];
+const STEP_TEXT = { pending: "waiting", running: "working", done: "done", partial: "partial", failed: "failed" };
+const FUND_ROWS = [
+  ["market_cap", "Market cap", "cap"], ["revenue", "Revenue (last 12 months)", "cap"], ["trailing_pe", "P/E ratio", "num"],
+  ["forward_pe", "Forward P/E", "num"], ["price_to_book", "Price to book", "num"], ["eps_trailing", "Earnings per share", "num"],
+  ["profit_margin_pct", "Profit margin", "pct"], ["beta", "Beta", "num"], ["week52_high", "52-week high", "num"],
+  ["week52_low", "52-week low", "num"], ["sector", "Sector", "text"], ["industry", "Industry", "text"]];
+const FUND_WHY = {
+  timeout: "Yahoo Finance was too slow to answer.", no_data: "Yahoo Finance has no fundamentals for this ticker.",
+  malformed: "Yahoo Finance sent something unreadable.", upstream_error: "Yahoo Finance could not be reached.",
+  busy: "Several lookups are already waiting on Yahoo Finance." };
 const EXAMPLES = [["AAPL", "Apple"], ["MSFT", "Microsoft"], ["GOOGL", "Alphabet"], ["TSLA", "Tesla"],
                   ["RELIANCE.NS", "Reliance"], ["TCS.NS", "TCS"]];
 const RANGES = [["1M", 22], ["3M", 66], ["6M", Infinity]];
 
+class ApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
+
 async function api(path, options) {
   const res = await fetch(path, options);
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : `Request failed (${res.status})`);
+  const body = res.status === 204 ? {} : await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = Array.isArray(body.detail) ? "Please check the form and try again." : body.detail;
+    throw new ApiError(typeof detail === "string" ? detail : `Request failed (${res.status})`, res.status);
+  }
   return body;
 }
+const post = (path, data) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+
+function useRoute() {
+  const read = () => (location.hash.replace(/^#/, "") || "/").split("?")[0];
+  const [route, setRoute] = useState(read);
+  useEffect(() => {
+    const on = () => { setRoute(read()); window.scrollTo(0, 0); };
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  return route;
+}
+const go = (path) => { location.hash = path; };
 
 const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : null);
 const date = (s) => {
@@ -118,7 +146,63 @@ function FactCheck({ check }) {
   </div>`;
 }
 
-function Report({ job }) {
+function fmtFund(kind, v, currency) {
+  if (kind === "text") return v;
+  if (kind === "cap") return `${currency ? currency + " " : ""}${compact(v)}`;
+  if (kind === "pct") return v.toFixed(2) + "%";
+  return v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+
+function Fundamentals({ job, retry }) {
+  const f = job.data.fundamentals;
+  const state = job.agents.fundamentals;
+  if (!f || !state || state === "pending") return null;
+  const currency = (job.data.market || {}).currency;
+  const labels = Object.fromEntries(FUND_ROWS.map(([k, l]) => [k, l]));
+  if (state === "failed") {
+    return html`<section id="fundamentals">
+      <h2>Fundamentals</h2>
+      <div class="alert note" role="status">
+        <b>Fundamentals could not be loaded.</b> ${FUND_WHY[f.reason] || ""}
+        ${f.attempts ? ` We tried ${f.attempts} time${f.attempts === 1 ? "" : "s"}.` : ""}
+        <p class="small">The price chart, news, economy and memo on this page do not depend on these figures, and the memo does not quote any.</p>
+        <button type="button" class="button plain" onClick=${retry}>Try again</button>
+      </div>
+    </section>`;
+  }
+  const partial = state === "partial";
+  return html`<section id="fundamentals">
+    <h2>Fundamentals ${partial && html`<span class="badge warn">Partial</span>`}</h2>
+    ${partial && html`<p class="muted small">Yahoo Finance did not provide every figure. Missing ones are marked, not estimated.</p>`}
+    <table class="facts fund"><tbody>${FUND_ROWS.map(([key, label, kind]) => {
+      const v = f.fields[key];
+      return html`<tr key=${key}><th scope="row">${label}</th>
+        <td class=${v === undefined ? "na" : ""}>${v === undefined ? "Not available" : fmtFund(kind, v, currency)}</td></tr>`;
+    })}</tbody></table>
+    ${f.rejected.length > 0 && html`<ul class="small muted">${f.rejected.map((r) => html`<li key=${r.field}>
+      ${labels[r.field]}: Yahoo sent an invalid value (${r.reason}), so it is left out.</li>`)}</ul>`}
+  </section>`;
+}
+
+function Trace({ events }) {
+  if (!events || events.length === 0) return null;
+  const t0 = new Date(events[0].at).getTime();
+  return html`<details class="trace"><summary>How this report was built (${events.length} steps)</summary>
+    <table class="list"><thead><tr><th>Step</th><th>Status</th><th class="num">Seconds in</th></tr></thead>
+      <tbody>${events.map((e) => html`<tr key=${e.seq}><td>${e.node}</td><td>${e.status}${e.detail ? ` (${e.detail})` : ""}</td>
+        <td class="num">${((new Date(e.at).getTime() - t0) / 1000).toFixed(2)}</td></tr>`)}</tbody></table>
+  </details>`;
+}
+
+function jump(e) {
+  const a = e.target.closest("a[data-to]");
+  if (!a) return;
+  e.preventDefault();
+  const el = document.getElementById(a.dataset.to);
+  if (el) el.scrollIntoView({ behavior: "smooth" });
+}
+
+function Report({ job, retry }) {
   const { memo, data } = job;
   const m = data.market || {}, n = data.news || {}, e = data.macro || {};
   const priced = m.last_close !== undefined;
@@ -138,8 +222,8 @@ function Report({ job }) {
       <small>${m.as_of ? `At close, ${date(m.as_of)}` : ""}</small>
     </div>`}
 
-    <nav class="tabs">${priced && html`<a href="#overview">Overview</a>`}<a href="#memo">Memo</a>
-      ${n.headlines && html`<a href="#news">News</a>`}<a href="#evidence">Reliability</a></nav>
+    <nav class="tabs" onClick=${jump}>${priced && html`<a href="#/dashboard" data-to="overview">Overview</a>`}${job.data.fundamentals && job.agents.fundamentals !== "pending" && html`<a href="#/dashboard" data-to="fundamentals">Fundamentals</a>`}<a href="#/dashboard" data-to="memo">Memo</a>
+      ${n.headlines && html`<a href="#/dashboard" data-to="news">News</a>`}<a href="#/dashboard" data-to="evidence">Reliability</a></nav>
 
     <section id="overview" class=${priced ? "overview" : ""}>
       ${priced && html`<${Rows} rows=${[
@@ -150,6 +234,8 @@ function Report({ job }) {
         ["Volume", compact(m.last_volume)], ["Average volume", compact(m.avg_volume)]]} />`}
       ${priced && html`<${PriceChart} points=${m.history} />`}
     </section>
+
+    <${Fundamentals} job=${job} retry=${retry} />
 
     <section id="memo">
       <h2>Research memo</h2>
@@ -190,13 +276,15 @@ function Report({ job }) {
     </section>`}
 
     <${Evidence} job=${job} />
+    <${Trace} events=${job.events} />
     <p class="muted small">${memo.disclaimer}</p>
   </article>`;
 }
 
+
 function History({ items, open }) {
   return html`<section class="history">
-    <h2>Recently researched</h2>
+    <h2>Your recent research</h2>
     <table class="list"><thead><tr><th>Ticker</th><th>When</th><th class="num">Evidence score</th></tr></thead>
       <tbody>${items.map((h) => html`<tr key=${h.job_id}>
         <td><button type="button" class="text" onClick=${() => open(h)}>${h.ticker}</button></td>
@@ -206,14 +294,142 @@ function History({ items, open }) {
   </section>`;
 }
 
-function App() {
+// ---- live progress: WebSocket first, plain polling if the socket is unavailable --------------------------------
+function watch(job, onUpdate) {
+  return new Promise((resolve) => {
+    let finished = false, ws;
+    const agents = { ...job.agents };
+    try {
+      ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/api/ws/research/${job.job_id}`);
+    } catch (e) { return resolve(null); }
+    ws.onmessage = (m) => {
+      const d = JSON.parse(m.data);
+      if (d.type === "event") {
+        if (d.node in agents) agents[d.node] = d.status;
+        onUpdate({ ...job, agents: { ...agents } });
+      } else if (d.type === "complete") { finished = true; resolve(d.job); }
+    };
+    ws.onclose = () => { if (!finished) resolve(null); };
+    ws.onerror = () => { try { ws.close(); } catch (e) { /* already closed */ } };
+  });
+}
+
+// ---- layout ------------------------------------------------------------------------------------------------------
+function Header({ user, onLogout, children }) {
+  return html`<header class="top"><div class="wrap">
+    <a class="brand" href="#/">The Research Desk</a>
+    ${children}
+    <nav class="nav">
+      ${user ? html`<a href="#/dashboard">Dashboard</a><span class="who" title=${user.email}>${user.name}</span>
+                    <button type="button" class="text" onClick=${onLogout}>Log out</button>`
+             : html`<a href="#/login">Log in</a><a class="button solid" href="#/signup">Sign up</a>`}
+    </nav>
+  </div></header>`;
+}
+
+function Footer() {
+  return html`<footer><div class="wrap">
+    <p>An ESE project by Anushka Rajput, Alok Kharwar, Arpit and Angelina · CSE (Artificial Intelligence), KIET.</p>
+    <p>For study and research only. Not financial advice.</p>
+  </div></footer>`;
+}
+
+// ---- pages -------------------------------------------------------------------------------------------------------
+function Home({ user }) {
+  const start = user ? "#/dashboard" : "#/signup";
+  return html`<div>
+    <section class="hero">
+      <h1>Look a company up before you form an opinion</h1>
+      <p class="lead">Enter a ticker. Four research agents collect prices, news, the economic backdrop and company
+        fundamentals at the same time. A fifth writes a short memo, and a sixth checks it against the data. Every
+        source is listed, and every gap is shown as a gap.</p>
+      <p class="cta"><a class="button solid big" href=${start}>${user ? "Open your dashboard" : "Create a free account"}</a>
+        ${!user && html`<a class="button plain big" href="#/login">I already have an account</a>`}</p>
+    </section>
+
+    <section class="how">
+      <h2>How a report is made</h2>
+      <ol class="steps">
+        <li><b>Collect</b><span>Prices and fundamentals from Yahoo Finance, headlines from Finnhub or Yahoo, US economic
+          data from FRED. All four run in parallel.</span></li>
+        <li><b>Write</b><span>A language model drafts the memo using only the collected figures. Without a key, a fixed
+          template does it.</span></li>
+        <li><b>Check</b><span>A fact checker compares every number and claim with the data and sends the memo back for
+          one rewrite if something is off.</span></li>
+        <li><b>Score</b><span>An evidence score from 0 to 100 rates completeness, freshness, source quality and
+          consistency. It rates the data, not the stock.</span></li>
+      </ol>
+    </section>
+
+    <section class="points">
+      <div><h3>When a source is slow, you are told</h3><p>If Yahoo Finance times out on fundamentals, that part shows as
+        unavailable. The rest of the report still arrives, and nothing is filled in with made-up numbers.</p></div>
+      <div><h3>Partial data stays partial</h3><p>Missing or invalid fields are marked "Not available" with the reason,
+        not shown as zero, and the evidence score drops to match.</p></div>
+      <div><h3>Your research is kept</h3><p>Each report is saved to your account. Come back later from the dashboard
+        and open it again, or download the memo as Markdown.</p></div>
+    </section>
+
+    <section class="closing">
+      <h2>Not a trading tool</h2>
+      <p>The Research Desk does not predict prices or tell you what to buy. It gathers evidence and shows how
+        trustworthy that evidence is.</p>
+      <p><a class="button solid" href=${start}>${user ? "Go to the dashboard" : "Get started"}</a></p>
+    </section>
+  </div>`;
+}
+
+function AuthPage({ mode, onDone }) {
+  const signup = mode === "signup";
+  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [show, setShow] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+
+  async function submit(e) {
+    e.preventDefault();
+    setError("");
+    if (signup && !form.name.trim()) return setError("Please enter your name.");
+    if (!form.email.trim()) return setError("Please enter your email.");
+    if (signup && form.password.length < 8) return setError("Password must be at least 8 characters.");
+    if (!form.password) return setError("Please enter your password.");
+    setBusy(true);
+    try {
+      const user = await post(signup ? "/api/auth/signup" : "/api/auth/login", signup ? form : { email: form.email, password: form.password });
+      onDone(user);
+    } catch (err) {
+      setError(err.message === "Failed to fetch" ? "Cannot reach the server. Is it running?" : err.message);
+      setBusy(false);
+    }
+  }
+
+  return html`<div class="auth">
+    <h1>${signup ? "Create your account" : "Welcome back"}</h1>
+    <p class="muted">${signup ? "Free. Your research history is saved to your account." : "Log in to see your dashboard and past reports."}</p>
+    <form onSubmit=${submit} noValidate>
+      ${signup && html`<label>Name<input value=${form.name} onInput=${set("name")} autocomplete="name" maxlength="60" /></label>`}
+      <label>Email<input type="email" value=${form.email} onInput=${set("email")} autocomplete="email" maxlength="254" /></label>
+      <label>Password<span class="pw">
+        <input type=${show ? "text" : "password"} value=${form.password} onInput=${set("password")} maxlength="128"
+               autocomplete=${signup ? "new-password" : "current-password"} />
+        <button type="button" class="text" onClick=${() => setShow(!show)}>${show ? "Hide" : "Show"}</button></span>
+        ${signup && html`<small>At least 8 characters.</small>`}</label>
+      ${error && html`<p class="alert" role="alert">${error}</p>`}
+      <button class="button solid wide" disabled=${busy}>${busy ? "Please wait…" : signup ? "Sign up" : "Log in"}</button>
+    </form>
+    <p class="switch">${signup ? html`Already registered? <a href="#/login">Log in</a>`
+                                : html`New here? <a href="#/signup">Create an account</a>`}</p>
+  </div>`;
+}
+
+function Dashboard({ user, health }) {
   const [ticker, setTicker] = useState("");
   const [job, setJob] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState([]);
-  const [health, setHealth] = useState(null);
-  const run = useRef(0);   // a newer request makes older polling loops stop
+  const run = useRef(0);   // a newer request makes older loops stop
 
   const loadHistory = () => api("/api/history").then(setHistory).catch(() => {});
 
@@ -222,7 +438,12 @@ function App() {
     setBusy(true); setError(""); setJob(null);
     try {
       let current = await start();
-      while (mine === run.current) {
+      setJob(current);
+      if (current.stage !== "memo_ready" && current.stage !== "failed") {
+        const final = await watch(current, (j) => mine === run.current && setJob(j));
+        if (final) current = final;
+      }
+      while (mine === run.current) {                       // polling: fallback, and also confirms the final state
         setJob(current);
         if (current.stage === "memo_ready" || current.stage === "failed") break;
         await new Promise((r) => setTimeout(r, 1000));
@@ -238,53 +459,79 @@ function App() {
     const value = symbol.trim().toUpperCase();
     if (!value) return setError("Type a ticker first, for example AAPL.");
     setTicker(value);
-    follow(() => api("/api/research", { method: "POST", headers: { "Content-Type": "application/json" },
-                                        body: JSON.stringify({ ticker: value }) }));
+    follow(() => post("/api/research", { ticker: value }));
   };
-
   const open = (h) => { setTicker(h.ticker); follow(() => api(`/api/research/${h.job_id}`)); window.scrollTo(0, 0); };
-  const home = (e) => { e.preventDefault(); run.current++; setJob(null); setError(""); setBusy(false); setTicker(""); };
 
   useEffect(() => {
     loadHistory();
-    api("/api/health").then(setHealth).catch(() => {});
     const q = new URLSearchParams(location.search);
     if (q.get("job")) follow(() => api(`/api/research/${encodeURIComponent(q.get("job"))}`));
     else if (q.get("ticker")) research(q.get("ticker"));
+    return () => { run.current++; };
   }, []);
 
   return html`<div>
-    <header class="top"><div class="wrap">
-      <a class="brand" href="/" onClick=${home}>The Research Desk</a>
+    <section class="bar">
       <form onSubmit=${(e) => { e.preventDefault(); research(ticker); }}>
         <input id="ticker" aria-label="Stock ticker" value=${ticker} maxlength="20" autocomplete="off"
                placeholder="Ticker, e.g. AAPL or TCS.NS" onInput=${(e) => setTicker(e.target.value.toUpperCase())} />
         <button class="button" disabled=${busy}>${busy ? "Working…" : "Search"}</button>
       </form>
-    </div></header>
-
-    <main class="wrap">
+    </section>
+    <main>
       ${!job && !busy && html`<section class="intro">
-        <h1>Look up a company before you form an opinion</h1>
-        <p>Type a ticker above. You get six months of prices, recent headlines, the US economic picture and a short
-          written memo, with every source listed. Indian shares end in .NS.</p>
+        <h1>Hello, ${user.name.split(" ")[0]}</h1>
+        <p>Type a ticker above to start a report: six months of prices, company fundamentals, recent headlines, the
+          US economic picture and a short memo with every source listed. Indian shares end in .NS.</p>
         <p>Try ${EXAMPLES.map(([t, name], i) => html`<span key=${t}>${i ? ", " : ""}
           <button type="button" class="text" onClick=${() => research(t)}>${name}</button></span>`)}.</p>
-        ${health && !health.llm && html`<p class="muted small">No language model key is set, so memos use a fixed template.</p>`}
+        ${health && !health.llm && html`<p class="muted small">No language model key is set on this server, so memos use a fixed template.</p>`}
       </section>`}
 
       ${error && html`<p class="alert" role="alert">${error}</p>`}
       ${job && busy && html`<${Progress} job=${job} />`}
+      ${job && job.warnings && job.warnings.length > 0 && html`<div class="alert note" role="status"><b>Partial data</b>
+        <ul>${job.warnings.map((x) => html`<li key=${x}>${x}</li>`)}</ul></div>`}
       ${job && job.errors.length > 0 && html`<div class="alert note"><b>Some data was missing</b>
         <ul>${job.errors.map((x) => html`<li key=${x}>${x}</li>`)}</ul></div>`}
-      ${job && job.memo && html`<${Report} job=${job} />`}
-      ${history.length > 0 && html`<${History} items=${history} open=${open} />`}
+      ${job && job.memo && html`<${Report} job=${job} retry=${() => research(job.ticker)} />`}
+      ${history.length > 0 ? html`<${History} items=${history} open=${open} />`
+        : !job && html`<p class="muted empty">Your finished reports will be listed here.</p>`}
     </main>
+  </div>`;
+}
 
-    <footer><div class="wrap">
-      <p>A CA-2 project by Anushka Rajput, Alok Kharwar, Arpit and Angelina · CSE (Artificial Intelligence), KIET.</p>
-      <p>For study and research only. Not financial advice.</p>
-    </div></footer>
+function App() {
+  const route = useRoute();
+  const [user, setUser] = useState(undefined);     // undefined = still checking
+  const [health, setHealth] = useState(null);
+
+  useEffect(() => {
+    api("/api/auth/me").then(setUser).catch(() => setUser(null));
+    api("/api/health").then(setHealth).catch(() => {});
+  }, []);
+
+  const logout = async () => { await api("/api/auth/logout", { method: "POST" }).catch(() => {}); setUser(null); go("/"); };
+  const signedIn = (u) => { setUser(u); go("/dashboard"); };
+
+  // Pages that need an account send visitors to log in; the login page sends signed-in users on.
+  useEffect(() => {
+    if (user === undefined) return;
+    if (!user && route === "/dashboard") go("/login");
+    if (user && (route === "/login" || route === "/signup")) go("/dashboard");
+  }, [user, route]);
+
+  let page;
+  if (user === undefined) page = html`<p class="boot">Loading…</p>`;
+  else if (route === "/dashboard") page = user ? html`<${Dashboard} user=${user} health=${health} />` : null;
+  else if (route === "/login" || route === "/signup") page = user ? null : html`<${AuthPage} key=${route} mode=${route.slice(1)} onDone=${signedIn} />`;
+  else page = html`<${Home} user=${user} />`;
+
+  return html`<div class="page">
+    <${Header} user=${user} onLogout=${logout} />
+    <div class="content wrap">${page}</div>
+    <${Footer} />
   </div>`;
 }
 

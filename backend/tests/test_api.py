@@ -18,7 +18,7 @@ def test_full_research_flow(client, fake_agents):
     assert set(job["agents"].values()) == {"done"}
     assert job["memo"]["written_by"] == "template"
     assert job["reliability"]["score"] > 80
-    assert len(job["sources"]) == 3
+    assert len(job["sources"]) == 4
 
 
 def test_invalid_ticker(client):
@@ -34,7 +34,7 @@ def test_failed_agent_does_not_crash_job(client, fake_agents):
     job = run(client)
     assert job["stage"] == "memo_ready"
     assert job["agents"]["market"] == "failed"
-    assert job["reliability"]["score"] <= 74
+    assert job["reliability"]["score"] <= 80
     assert "unavailable" in job["memo"]["market_overview"]
 
 

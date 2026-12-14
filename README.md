@@ -1,7 +1,7 @@
 # The Research Desk
 
-Multi-agent investment research assistant. A user enters a stock ticker, three research agents
-collect market, news and economic data in parallel, a fourth agent combines the evidence into a
+Multi-agent investment research assistant. A user signs up, enters a stock ticker, four research agents
+collect market, news, economic and company-fundamentals data in parallel, a fourth agent combines the evidence into a
 short memo, and a reliability module scores how good that evidence is.
 
 **CA-2 Project** | Department of CSE (Artificial Intelligence), KIET Group of Institutions
@@ -24,7 +24,8 @@ pip install -r requirements.txt
 cp .env.example .env               # Windows: copy .env.example .env
 uvicorn app.main:app --port 8000
 ```
-Open http://localhost:8000.
+Open http://localhost:8000. Pages: home, sign up, log in and the dashboard (reports need an account).
+Live deployment: https://the-research-desk-f68t.onrender.com/ (free plan: accounts reset on restart, first load may take a minute).
 
 The app works with no API keys. Add them to `backend/.env` for the full experience
 (`GROQ_API_KEY` for an LLM-written memo, `FINNHUB_API_KEY` for better news, `FRED_API_KEY`
@@ -35,7 +36,8 @@ for the official economic data API). Restart the server after editing `.env`. Ne
 the-research-desk/
 ├── backend/     FastAPI + LangGraph agents + reliability scoring + SQLite + tests
 ├── frontend/    React page (no build step), served by the backend
-└── docs/        project report and the scripts that build it
+├── docs/        project report, scripts that build it, and fundamentals-design.md
+└── render.yaml  Render deployment blueprint
 ```
 
 ## How it works

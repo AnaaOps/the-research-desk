@@ -39,11 +39,25 @@ def macro(ok=True):
                                            "date": "2026-10-01", "year_ago": 4.1}})
 
 
+def fundamentals(status="ok"):
+    fields = {"market_cap": 3_000_000_000_000, "trailing_pe": 31.2, "sector": "Technology"}
+    if status == "failed":
+        return AgentResult(agent="fundamentals", ok=False, status="failed",
+                           errors=["Yahoo Finance did not answer within 8 seconds (2 attempts)."],
+                           summary={"reason": "timeout", "fields": {}, "missing": ["market_cap", "trailing_pe"],
+                                    "rejected": [], "attempts": 2, "elapsed_ms": 16000})
+    missing = ["forward_pe"] if status == "partial" else []
+    return AgentResult(agent="fundamentals", status=status, sources=[Source(name="Yahoo Finance (yfinance)", data_as_of=now())],
+                       summary={"reason": None, "fields": fields, "missing": missing, "rejected": [],
+                                "attempts": 1, "elapsed_ms": 120})
+
+
 @pytest.fixture(autouse=True)
 def isolate(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "database_path", str(tmp_path / "test.db"))
     for key in ("groq_api_key", "anthropic_api_key", "fred_api_key", "finnhub_api_key"):
         monkeypatch.setattr(settings, key, "")
+    monkeypatch.setattr(settings, "password_iterations", 1000)     # fast hashing for tests
     jobs.clear()
     main._hits.clear()
 
@@ -52,17 +66,27 @@ def isolate(tmp_path, monkeypatch):
 def fake_agents(monkeypatch):
     from app import graph as graph_module
 
-    fakes = {"market": market(), "news": news(), "macro": macro()}
+    fakes = {"market": market(), "news": news(), "macro": macro(), "fundamentals": fundamentals()}
     built = {}
     monkeypatch.setattr(graph_module, "run_market", lambda t: fakes["market"])
     monkeypatch.setattr(graph_module, "run_news", lambda t: fakes["news"])
     monkeypatch.setattr(graph_module, "run_macro", lambda t: fakes["macro"])
+    monkeypatch.setattr(graph_module, "run_fundamentals", lambda t: fakes["fundamentals"])
     built = graph_module.build_graph()
     monkeypatch.setattr(main, "graph", built)
     return fakes
 
 
 @pytest.fixture
-def client():
+def anon():
+    """A visitor who is not logged in."""
     with TestClient(main.app) as c:
         yield c
+
+
+@pytest.fixture
+def client(anon):
+    """A logged-in user: the cookie from signup is kept by the test client."""
+    r = anon.post("/api/auth/signup", json={"name": "Test User", "email": "test@example.com", "password": "correct horse"})
+    assert r.status_code == 201
+    return anon
