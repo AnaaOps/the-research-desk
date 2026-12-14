@@ -45,21 +45,23 @@ def _check_rate(ip: str):
     q.append(now)
 
 
-def _run(job_id: str, ticker: str, user_id: str):
+def _run(job_id: str, ticker: str, user_id: str, simulate_market_timeout: bool = False):
     job = get_job(job_id)
     try:
-        out = graph.invoke({"job_id": job_id, "ticker": ticker})
+        out = graph.invoke({"job_id": job_id, "ticker": ticker,
+                            "simulate_market_timeout": simulate_market_timeout})
         results = {k: out[k] for k in ("market", "news", "macro")}
         job.memo, job.reliability = out["memo"], out["reliability"]
         job.verification = out["verification"]
         job.data = {k: r.summary for k, r in results.items()}
+        job.market_status = results["market"].status
         job.sources = [s for r in results.values() for s in r.sources]
         job.errors = [e for r in results.values() for e in r.errors]
         if out.get("synthesis_error"):
             job.errors.append(out["synthesis_error"])
         job.stage = "memo_ready"
         database.save_report(job, user_id)
-        if any(r.ok for r in results.values()):   # do not cache a total failure
+        if not simulate_market_timeout and any(r.ok for r in results.values()):   # do not cache demo results
             cache_put(ticker, job, user_id)
     except Exception:
         log.exception("Research job %s failed", job_id)
@@ -70,19 +72,25 @@ def _run(job_id: str, ticker: str, user_id: str):
 @app.get("/api/health")
 def health():
     return {"status": "ok", "llm": llm.active_model(),
-            "finnhub": bool(settings.finnhub_api_key), "fred_key": bool(settings.fred_api_key)}
+            "finnhub": bool(settings.finnhub_api_key), "fred_key": bool(settings.fred_api_key),
+            "dev_timeout_simulation_enabled": settings.environment.lower() == "development"
+            and settings.dev_simulate_yahoo_timeout}
 
 
 @app.post("/api/research", response_model=JobStatus, status_code=202)
 def start_research(req: ResearchRequest, bg: BackgroundTasks, request: Request,
                    user: UserResponse = Depends(auth.require_authenticated_csrf)):
     ticker = clean_ticker(req.ticker)
-    cached = cache_get(ticker, settings.cache_ttl_seconds, user.id)
-    if cached:
-        return cached
+    simulation_enabled = settings.environment.lower() == "development" and settings.dev_simulate_yahoo_timeout
+    if req.simulate_market_timeout and not simulation_enabled:
+        raise HTTPException(403, "The development market timeout simulation is disabled.")
+    if not req.simulate_market_timeout:
+        cached = cache_get(ticker, settings.cache_ttl_seconds, user.id)
+        if cached:
+            return cached
     _check_rate(request.client.host if request.client else "unknown")
     job = create_job(ticker, user.id)
-    bg.add_task(_run, job.job_id, ticker, user.id)
+    bg.add_task(_run, job.job_id, ticker, user.id, req.simulate_market_timeout)
     return job
 
 

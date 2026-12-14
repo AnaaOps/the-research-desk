@@ -18,8 +18,12 @@ class Settings(BaseSettings):
     anthropic_model: str = "claude-sonnet-5-5"
     frontend_origin: str = "http://localhost:8000"
     environment: str = "development"
+    dev_simulate_yahoo_timeout: bool = False
     database_path: str = str(BACKEND_DIR / "research_desk.db")
     cache_ttl_seconds: int = 300
+    yahoo_finance_timeout_seconds: float = 10.0
+    yahoo_finance_retries: int = 2
+    yahoo_finance_retry_delay_seconds: float = 0.5
     rate_limit_per_minute: int = 20
     auth_rate_limit_per_minute: int = 5
     session_ttl_seconds: int = 60 * 60 * 24 * 7
