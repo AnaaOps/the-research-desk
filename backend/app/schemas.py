@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 import re
 from typing import Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 def now_iso() -> str:
@@ -21,11 +21,18 @@ class Source(BaseModel):
 
 class AgentResult(BaseModel):
     agent: Literal["market", "news", "macro"]
+    status: Literal["success", "partial", "timeout", "error"] = "success"
     ok: bool = True
     summary: dict = Field(default_factory=dict)          # structured findings
     sources: List[Source] = Field(default_factory=list)
     errors: List[str] = Field(default_factory=list)      # shown to the user, never hidden
     used_fallback: bool = False                          # True if the primary source failed
+
+    @model_validator(mode="after")
+    def align_failed_status(self):
+        if not self.ok and self.status == "success":
+            self.status = "error"
+        return self
 
 
 class Reliability(BaseModel):
@@ -56,6 +63,7 @@ class Verification(BaseModel):
 
 class ResearchRequest(BaseModel):
     ticker: str = Field(max_length=20)
+    simulate_market_timeout: bool = False
 
 
 _EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s.]+(?:\.[^@\s.]+)+$")
@@ -120,6 +128,7 @@ class JobStatus(BaseModel):
     data: Dict[str, dict] = Field(default_factory=dict)    # agent -> structured findings for the UI
     sources: List[Source] = Field(default_factory=list)
     errors: List[str] = Field(default_factory=list)
+    market_status: Optional[Literal["success", "partial", "timeout", "error"]] = None
 
 
 class HistoryItem(BaseModel):

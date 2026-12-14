@@ -3,9 +3,9 @@ const html = htm.bind(React.createElement);
 
 const STATUS_TEXT = { idle: "Ready", pending: "Waiting", running: "Working", done: "Complete", failed: "Failed" };
 const STEPS = [
-  { key: "market", title: "Prices", detail: "Market data" },
+  { key: "market", title: "Market", detail: "Yahoo Finance" },
   { key: "news", title: "News", detail: "Company headlines" },
-  { key: "macro", title: "Economy", detail: "Macro indicators" },
+  { key: "macro", title: "Macro", detail: "Economic indicators" },
   { key: "synthesis", title: "Memo", detail: "Research synthesis" },
   { key: "verify", title: "Fact check", detail: "Claim review" },
 ];
@@ -36,9 +36,9 @@ const date = (s) => {
   const d = new Date(s);
   return s && !isNaN(d) ? d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
 };
-const money = (n) => (n === undefined ? "–" : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-const compact = (n) => (n === undefined ? "–" : new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 2 }).format(n));
-const signed = (n) => (n > 0 ? "+" : "") + n.toFixed(2);
+const money = (n) => (n == null || !Number.isFinite(Number(n)) ? "–" : Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const compact = (n) => (n == null || !Number.isFinite(Number(n)) ? "–" : new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 2 }).format(Number(n)));
+const signed = (n) => (n == null || !Number.isFinite(Number(n)) ? "–" : (n > 0 ? "+" : "") + Number(n).toFixed(2));
 
 const chartDateTime = (s) => {
   const d = new Date(s);
@@ -78,8 +78,12 @@ function AgentStatusCards({ job, busy }) {
     ${STEPS.map((step) => {
       const status = job ? (job.agents[step.key] || "pending") : (busy ? "running" : "idle");
       const verification = step.key === "verify" ? job?.verification?.status : null;
+      const marketStatus = step.key === "market" ? job?.market_status : null;
       const tone = verification || status;
-      const label = step.key === "verify" ? verificationLabel(job, busy) : STATUS_TEXT[status];
+      const label = step.key === "verify" ? verificationLabel(job, busy)
+        : step.key === "market" && marketStatus === "timeout" ? "Timeout"
+          : step.key === "market" && marketStatus === "partial" ? "Partial"
+            : STATUS_TEXT[status];
       return html`<article key=${step.key} class=${"agent-card status-" + status}>
         <div class="agent-card-heading">
           <div class="agent-card-name"><h2>${step.title}</h2><p>${step.detail}</p></div>
@@ -123,7 +127,8 @@ function Sidebar({ page, setPage, historyCount, home, user, onLogout, loggingOut
   </aside>`;
 }
 
-function WorkspaceHeader({ page, ticker, setTicker, busy, research }) {
+function WorkspaceHeader({ page, ticker, setTicker, busy, research, devTimeoutSimulationEnabled,
+                           simulateTimeout, setSimulateTimeout }) {
   const headings = {
     research: ["Equity research", "Follow price action, company reporting and macro context."],
     history: ["Research archive", "Return to reports saved from previous company research."],
@@ -137,13 +142,18 @@ function WorkspaceHeader({ page, ticker, setTicker, busy, research }) {
       <h1>${title}</h1>
       <p>${description}</p>
     </div>
-    ${page !== "admin" && html`<form class="search-form" onSubmit=${(e) => { e.preventDefault(); research(ticker); }}>
+    ${page !== "admin" && html`<form class="search-form" onSubmit=${(e) => { e.preventDefault(); research(ticker, simulateTimeout); }}>
       <label for="ticker">Ticker symbol</label>
       <div class="search-control">
         <input id="ticker" aria-label="Stock ticker" value=${ticker} maxlength="20" autocomplete="off"
           placeholder="AAPL, MSFT or TCS.NS" onInput=${(e) => setTicker(e.target.value.toUpperCase())} />
         <button class="button" disabled=${busy} type="submit">${busy ? "Working…" : "Research"}</button>
       </div>
+      ${devTimeoutSimulationEnabled && html`<label class="dev-simulation-toggle">
+        <input type="checkbox" checked=${simulateTimeout} onChange=${(e) => setSimulateTimeout(e.target.checked)} />
+        <span>Simulate Yahoo Finance timeout for this request</span>
+        <small>Development only · bypasses cached reports</small>
+      </label>`}
     </form>`}
   </header>`;
 }
@@ -372,13 +382,21 @@ function MacroPanel({ indicators }) {
 }
 
 function OverviewTab({ job, market, news, macro }) {
-  const priced = market.last_close !== undefined;
+  const priced = market.last_close != null;
+  const marketStatus = job.market_status || (priced ? (market.unavailable_fields?.length ? "partial" : "success") : "error");
+  const marketMessage = {
+    success: "Validated Yahoo Finance market data.",
+    partial: `Partial market data. Unavailable: ${(market.unavailable_fields || []).join(", ") || "some fields"}.`,
+    timeout: "Yahoo Finance did not respond in time. Other research evidence may still be available.",
+    error: "Market data could not be retrieved. Other research evidence may still be available.",
+  }[marketStatus];
   return html`<div class="overview-tab">
     <section class="dashboard-panel market-panel">
       <div class="section-heading market-heading">
         <div><p class="eyebrow">MARKET SNAPSHOT</p><h2>Price and performance</h2></div>
         ${market.as_of && html`<span class="muted small">At close, ${date(market.as_of)}</span>`}
       </div>
+      <p class=${"market-data-status market-data-" + marketStatus} role="status">${marketMessage}</p>
       ${priced ? html`<div class="market-summary">
         <div class="quote"><strong>${money(market.last_close)}</strong>
           ${market.change_1d !== undefined && html`<span class=${market.change_1d < 0 ? "down" : "up"}>
@@ -484,6 +502,12 @@ function Report({ job }) {
         <p class="report-subtitle">${[market.exchange, market.currency].filter(Boolean).join(" · ") || `Ticker ${job.ticker}`}</p></div>
       <span class="report-date">Generated ${date(job.created_at)}</span>
     </header>
+    ${job.stage === "memo_ready" && html`<div class=${"report-completion" + (job.market_status === "timeout" ? " report-completion-partial" : "")} role="status">
+      <strong>Research report complete</strong>
+      <span>${job.market_status === "timeout"
+        ? "Market Timeout · News and Macro evidence included · No market prices available"
+        : "Synthesis and evidence review finished"}</span>
+    </div>`}
     <nav class="report-tabs" role="tablist" aria-label="Report sections">
       ${tabs.map(([key, label]) => html`<button key=${key} type="button" role="tab"
         id=${`tab-${key}`} aria-controls=${`panel-${key}`} aria-selected=${activeTab === key}
@@ -956,6 +980,7 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState([]);
   const [health, setHealth] = useState(null);
+  const [simulateMarketTimeout, setSimulateMarketTimeout] = useState(false);
   const [page, setPage] = useState("research");
   const [authState, setAuthState] = useState("checking");
   const [authError, setAuthError] = useState("");
@@ -990,6 +1015,7 @@ function App() {
   function clearPrivateState() {
     run.current++;
     setTicker(""); setJob(null); setHistory([]); setHealth(null); setError(""); setBusy(false); setPage("research");
+    setSimulateMarketTimeout(false);
   }
 
   async function expireSession() {
@@ -1117,13 +1143,14 @@ function App() {
     if (mine === run.current) { setBusy(false); loadHistory(); }
   }
 
-  const research = (symbol) => {
+  const research = (symbol, simulateTimeout = false) => {
     const value = symbol.trim().toUpperCase();
     if (!value) return setError("Type a ticker first, for example AAPL.");
     setTicker(value);
     setPage("research");
     follow(() => privateApi("/api/research", { method: "POST", headers: { "Content-Type": "application/json" },
-                                                 body: JSON.stringify({ ticker: value }) }));
+                                                 body: JSON.stringify({ ticker: value,
+                                                   simulate_market_timeout: Boolean(simulateTimeout) }) }));
   };
 
   const open = (h) => { setTicker(h.ticker); setPage("research"); follow(() => privateApi(`/api/research/${h.job_id}`)); window.scrollTo(0, 0); };
@@ -1142,7 +1169,9 @@ function App() {
     <${Sidebar} page=${page} setPage=${setPage} historyCount=${history.length} home=${home}
       user=${user} onLogout=${logout} loggingOut=${loggingOut} />
     <div class="workspace">
-      <${WorkspaceHeader} page=${page} ticker=${ticker} setTicker=${setTicker} busy=${busy} research=${research} />
+      <${WorkspaceHeader} page=${page} ticker=${ticker} setTicker=${setTicker} busy=${busy} research=${research}
+        devTimeoutSimulationEnabled=${Boolean(health?.dev_timeout_simulation_enabled)}
+        simulateTimeout=${simulateMarketTimeout} setSimulateTimeout=${setSimulateMarketTimeout} />
       <main class="workspace-main">
         ${error && html`<p class="alert" role="alert">${error}</p>`}
 

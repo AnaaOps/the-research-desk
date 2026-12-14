@@ -30,6 +30,8 @@ def score(res: Dict[str, AgentResult]) -> Reliability:
     for a in res.values():
         if not a.ok:
             notes.append(f"{a.agent} agent failed: {'; '.join(a.errors)}")
+        elif a.status == "partial":
+            notes.append(f"{a.agent} agent returned partial evidence.")
 
     # freshness: per-agent penalty by age of data (macro is monthly and published late, so tolerate more)
     fresh = []
@@ -56,8 +58,10 @@ def score(res: Dict[str, AgentResult]) -> Reliability:
     consistency = 100
     m, n = res.get("market"), res.get("news")
     if m and n and m.ok and n.ok:
-        if (n.summary["overall_tone"] == "positive" and m.summary["change_6m_pct"] < 0) or \
-           (n.summary["overall_tone"] == "negative" and m.summary["change_6m_pct"] > 0):
+        if ("overall_tone" in n.summary and "change_6m_pct" in m.summary and
+            m.summary["change_6m_pct"] is not None and
+            ((n.summary["overall_tone"] == "positive" and m.summary["change_6m_pct"] < 0) or
+             (n.summary["overall_tone"] == "negative" and m.summary["change_6m_pct"] > 0))):
             consistency -= 30
             notes.append("News tone and price trend disagree.")
 

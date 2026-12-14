@@ -19,6 +19,7 @@ MAX_REWRITES = 1
 class State(TypedDict, total=False):
     job_id: str
     ticker: str
+    simulate_market_timeout: bool
     market: AgentResult
     news: AgentResult
     macro: AgentResult
@@ -45,6 +46,17 @@ def _agent_node(name, fn):
         _mark(state["job_id"], name, "done" if res.ok else "failed")
         return {name: res}
     return node
+
+
+def market_node(state: State):
+    """Market variant carries only an explicit, request-scoped development simulation flag."""
+    _mark(state["job_id"], "market", "running", "collecting")
+    if state.get("simulate_market_timeout", False):
+        res = run_market(state["ticker"], simulate_timeout=True)
+    else:
+        res = run_market(state["ticker"])
+    _mark(state["job_id"], "market", "done" if res.ok else "failed")
+    return {"market": res}
 
 
 def synthesis_node(state: State):
@@ -81,7 +93,7 @@ def verify_node(state: State):
 
 def build_graph():
     g = StateGraph(State)
-    g.add_node("market", _agent_node("market", run_market))
+    g.add_node("market", market_node)
     g.add_node("news", _agent_node("news", run_news))
     g.add_node("macro", _agent_node("macro", run_macro))
     g.add_node("synthesis", synthesis_node)

@@ -53,6 +53,9 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 | `ENVIRONMENT` | Runtime environment; production enables secure-cookie behaviour |
 | `DATABASE_PATH` | SQLite database location |
 | `CACHE_TTL_SECONDS` | Research cache lifetime; default 300 seconds |
+| `YAHOO_FINANCE_TIMEOUT_SECONDS` | Per history request timeout; default 10 seconds |
+| `YAHOO_FINANCE_RETRIES` | Additional bounded Yahoo attempts; default 2 (3 attempts total) |
+| `YAHOO_FINANCE_RETRY_DELAY_SECONDS` | Initial retry delay, doubled after each retry; default 0.5 seconds |
 | `RATE_LIMIT_PER_MINUTE` | Research request rate limit |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | Authentication rate limit |
 | `SESSION_TTL_SECONDS` | Session lifetime; default seven days |
