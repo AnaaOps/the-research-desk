@@ -20,7 +20,9 @@
 
 ## Main features
 
-- **Multi-agent research:** Market, News and Macro agents collect evidence in parallel.
+- **Multi-agent research:** Market, News, Macro and Fundamentals agents collect evidence in parallel.
+- **Fault-tolerant fundamentals:** Yahoo Finance company ratios (market cap, P/E, margin and more) load with a deadline, one retry and a concurrency cap. A slow or failing Yahoo call shows an honest "could not be loaded" panel and never delays or blocks the rest of the report. Design notes: `docs/fundamentals-design.md`.
+- **Home page, live indices and watchlist:** A public landing page with market indices, plus a per-user watchlist with current prices.
 - **Market analysis:** Historical price movement, trend indicators, moving averages, trading volume and volatility using Yahoo Finance data.
 - **Company news:** Retrieves company headlines using Finnhub when configured, with Yahoo Finance as a fallback.
 - **Macroeconomic context:** Retrieves US economic indicators from FRED, with a public-data fallback.
@@ -200,6 +202,9 @@ The interactive API documentation at `/docs` is the best place to inspect reques
 | `GET /api/research/{job_id}` | Poll job progress and retrieve the completed report |
 | `GET /api/research/{job_id}/memo.md` | Download a completed memo as Markdown |
 | `GET /api/history` | List the signed-in user's recent reports |
+| `GET /api/market/overview` | Public market indices with current prices |
+| `GET/POST /api/watchlist`, `DELETE /api/watchlist/{ticker}` | The signed-in user's watchlist |
+| `WS /api/ws/research/{job_id}` | Live step-by-step trace of a job (polling remains the default) |
 | `POST /api/research/{job_id}/assistant` | Ask a question about a report the user owns |
 | `GET /api/research/{job_id}/assistant` | Retrieve saved assistant conversation messages |
 | `GET /api/admin/stats` | Protected aggregate admin statistics |

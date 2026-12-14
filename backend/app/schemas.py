@@ -20,7 +20,7 @@ class Source(BaseModel):
 
 
 class AgentResult(BaseModel):
-    agent: Literal["market", "news", "macro"]
+    agent: Literal["market", "news", "macro", "fundamentals"]
     status: Literal["success", "partial", "timeout", "error"] = "success"
     ok: bool = True
     summary: dict = Field(default_factory=dict)          # structured findings
@@ -59,6 +59,15 @@ class Verification(BaseModel):
     status: Literal["passed", "revised", "flagged", "skipped"]
     issues: List[str] = Field(default_factory=list)   # still unresolved
     fixed: List[str] = Field(default_factory=list)    # found in the first draft and rewritten
+
+
+class Event(BaseModel):
+    """One step in a job's trace, in the order it happened."""
+    seq: int
+    at: str = Field(default_factory=now_iso)
+    node: str                      # market, news, macro, fundamentals, synthesis, verify, job
+    status: str                    # running, done, partial, failed, pending, memo_ready
+    detail: Optional[str] = None
 
 
 class ResearchRequest(BaseModel):
@@ -128,6 +137,8 @@ class JobStatus(BaseModel):
     data: Dict[str, dict] = Field(default_factory=dict)    # agent -> structured findings for the UI
     sources: List[Source] = Field(default_factory=list)
     errors: List[str] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)      # usable but degraded data (partial fundamentals)
+    events: List[Event] = Field(default_factory=list)
     market_status: Optional[Literal["success", "partial", "timeout", "error"]] = None
 
 

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from app import auth, jobs, main
+from app import auth, jobs, main, markets
 from app.config import settings
 from app.schemas import AgentResult, Source
 
@@ -39,12 +39,28 @@ def macro(ok=True):
                                            "date": "2026-10-01", "year_ago": 4.1}})
 
 
+def fundamentals(status="ok"):
+    """status: "ok" (all fields), "partial" (one missing) or "failed" (Yahoo timed out)."""
+    fields = {"market_cap": 3_000_000_000_000, "trailing_pe": 31.2, "sector": "Technology"}
+    if status == "failed":
+        return AgentResult(agent="fundamentals", ok=False, status="timeout",
+                           errors=["Yahoo Finance did not answer within 8 seconds (2 attempts)."],
+                           summary={"reason": "timeout", "fields": {}, "missing": ["market_cap", "trailing_pe"],
+                                    "rejected": [], "attempts": 2, "elapsed_ms": 16000})
+    missing = ["forward_pe"] if status == "partial" else []
+    return AgentResult(agent="fundamentals", status="partial" if status == "partial" else "success",
+                       sources=[Source(name="Yahoo Finance (yfinance)", data_as_of=now())],
+                       summary={"reason": None, "fields": fields, "missing": missing, "rejected": [],
+                                "attempts": 1, "elapsed_ms": 120})
+
+
 @pytest.fixture(autouse=True)
 def isolate(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "database_path", str(tmp_path / "test.db"))
     for key in ("groq_api_key", "anthropic_api_key", "fred_api_key", "finnhub_api_key"):
         monkeypatch.setattr(settings, key, "")
     jobs.clear()
+    markets.clear()
     main._hits.clear()
     auth._auth_hits.clear()
 
@@ -53,11 +69,12 @@ def isolate(tmp_path, monkeypatch):
 def fake_agents(monkeypatch):
     from app import graph as graph_module
 
-    fakes = {"market": market(), "news": news(), "macro": macro()}
+    fakes = {"market": market(), "news": news(), "macro": macro(), "fundamentals": fundamentals()}
     built = {}
     monkeypatch.setattr(graph_module, "run_market", lambda t: fakes["market"])
     monkeypatch.setattr(graph_module, "run_news", lambda t: fakes["news"])
     monkeypatch.setattr(graph_module, "run_macro", lambda t: fakes["macro"])
+    monkeypatch.setattr(graph_module, "run_fundamentals", lambda t: fakes["fundamentals"])
     built = graph_module.build_graph()
     monkeypatch.setattr(main, "graph", built)
     return fakes

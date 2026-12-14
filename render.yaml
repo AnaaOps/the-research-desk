@@ -1,0 +1,22 @@
+# Render blueprint: https://the-research-desk-f68t.onrender.com/
+# The free plan has no persistent disk, so accounts and saved reports reset when the service restarts.
+# For lasting data, attach a disk mounted at /var/data and set DATABASE_PATH=/var/data/research_desk.db.
+services:
+  - type: web
+    name: the-research-desk
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: FRONTEND_ORIGIN
+        value: https://the-research-desk-f68t.onrender.com
+      - key: GROQ_API_KEY
+        sync: false
+      - key: FINNHUB_API_KEY
+        sync: false
+      - key: FRED_API_KEY
+        sync: false

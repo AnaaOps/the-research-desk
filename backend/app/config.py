@@ -30,5 +30,16 @@ class Settings(BaseSettings):
     session_cookie_name: str = "research_session"
     ngrok_authtoken: str = ""
 
+    # Fundamentals (Yahoo Finance .info) is the slowest call, so it has its own limits.
+    fundamentals_timeout_seconds: float = 8.0      # per attempt
+    fundamentals_retries: int = 1                  # extra attempts after the first
+    fundamentals_backoff_seconds: float = 0.5
+    fundamentals_max_concurrency: int = 4          # threads that may be stuck on Yahoo at once
+
+    # Accounts
+    session_days: int = 7
+    password_iterations: int = 310_000
+    auth_rate_limit_per_minute: int = 10
+
 
 settings = Settings()

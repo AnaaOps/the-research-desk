@@ -54,6 +54,12 @@ CREATE TABLE IF NOT EXISTS sources (
     fetched_at TEXT,
     data_as_of TEXT
 );
+CREATE TABLE IF NOT EXISTS watchlist (
+    user_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    ticker   TEXT NOT NULL,
+    added_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, ticker)
+);
 CREATE TABLE IF NOT EXISTS assistant_messages (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -253,6 +259,22 @@ def history(user_id: str, limit: int = 15) -> List[HistoryItem]:
             "SELECT job_id, ticker, created_at, reliability_score, written_by "
             "FROM reports WHERE user_id = ? ORDER BY created_at DESC LIMIT ?", (user_id, limit)).fetchall()
     return [HistoryItem(job_id=r[0], ticker=r[1], created_at=r[2], score=r[3], written_by=r[4]) for r in rows]
+def watchlist(user_id: str) -> List[str]:
+    with _connect() as c:
+        rows = c.execute("SELECT ticker FROM watchlist WHERE user_id = ? ORDER BY added_at", (user_id,)).fetchall()
+    return [r[0] for r in rows]
+
+
+def watch_add(user_id: str, ticker: str) -> None:
+    with _connect() as c:
+        c.execute("INSERT OR IGNORE INTO watchlist VALUES (?, ?, ?)", (user_id, ticker, _now()))
+
+
+def watch_remove(user_id: str, ticker: str) -> None:
+    with _connect() as c:
+        c.execute("DELETE FROM watchlist WHERE user_id = ? AND ticker = ?", (user_id, ticker))
+
+
 def add_assistant_message(
     user_id: str,
     job_id: str,

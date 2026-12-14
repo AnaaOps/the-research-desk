@@ -26,7 +26,8 @@ def score(res: Dict[str, AgentResult]) -> Reliability:
     notes = []
     # completeness: share of agents that returned data
     ok = [a for a in res.values() if a.ok]
-    completeness = round(len(ok) / len(res) * 100)
+    weight = sum(0.5 if a.status == "partial" else 1 for a in ok)    # a partial agent counts as half
+    completeness = round(weight / len(res) * 100)
     for a in res.values():
         if not a.ok:
             notes.append(f"{a.agent} agent failed: {'; '.join(a.errors)}")

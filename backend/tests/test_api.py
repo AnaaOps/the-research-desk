@@ -20,7 +20,7 @@ def test_full_research_flow(client, fake_agents):
     assert set(job["agents"].values()) == {"done"}
     assert job["memo"]["written_by"] == "template"
     assert job["reliability"]["score"] > 80
-    assert len(job["sources"]) == 3
+    assert len(job["sources"]) == 4
     assert {"job_id", "ticker", "stage", "created_at", "agents", "memo", "reliability",
             "verification", "data", "sources", "errors"}.issubset(job)
     assert job["market_status"] == "success"
@@ -39,7 +39,7 @@ def test_failed_agent_does_not_crash_job(client, fake_agents):
     job = run(client)
     assert job["stage"] == "memo_ready"
     assert job["agents"]["market"] == "failed"
-    assert job["reliability"]["score"] <= 74
+    assert job["reliability"]["score"] <= 80
     assert "unavailable" in job["memo"]["market_overview"]
 
 
@@ -93,7 +93,7 @@ def test_question1_simulated_yahoo_timeout_completes_without_market_prices(clien
     assert job["verification"]["status"] == "skipped"
     assert job["stage"] == "memo_ready"
     assert job["data"]["market"] == {}
-    assert job["memo"]["market_overview"] == "Market data unavailable."
+    assert job["memo"]["market_overview"].startswith("Market data unavailable.")
     assert "last_close" not in job["data"]["market"]
     assert "history" not in job["data"]["market"]
 
@@ -134,7 +134,7 @@ def test_dev_timeout_simulation_is_gated_fresh_and_does_not_poison_cache(client,
     assert simulated["agents"]["synthesis"] == simulated["agents"]["verify"] == "done"
     assert simulated["stage"] == "memo_ready"
     assert simulated["data"]["market"] == {}
-    assert simulated["memo"]["market_overview"] == "Market data unavailable."
+    assert simulated["memo"]["market_overview"].startswith("Market data unavailable.")
 
     # A normal request still resolves to the pre-existing real report, not the demo result.
     cached = client.post("/api/research", json={"ticker": "AAPL"}).json()

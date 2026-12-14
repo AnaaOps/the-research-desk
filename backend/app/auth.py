@@ -187,3 +187,10 @@ def logout(
 def me(response: Response, user: UserResponse = Depends(get_current_user)) -> UserResponse:
     response.headers["Cache-Control"] = "no-store"
     return user
+
+
+def socket_user(ws) -> Optional[UserResponse]:
+    """Resolve the session cookie on a WebSocket handshake (read-only streams need no CSRF token)."""
+    raw_token = ws.cookies.get(settings.session_cookie_name)
+    session = database.session_by_token_hash(_token_hash(raw_token)) if raw_token else None
+    return _user_response(session) if session else None

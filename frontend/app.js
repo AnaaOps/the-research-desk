@@ -1,18 +1,28 @@
 const { useState, useEffect, useRef } = React;
 const html = htm.bind(React.createElement);
 
-const STATUS_TEXT = { idle: "Ready", pending: "Waiting", running: "Working", done: "Complete", failed: "Failed" };
+const STATUS_TEXT = { idle: "Ready", pending: "Waiting", running: "Working", done: "Complete", partial: "Partial", failed: "Failed" };
 const STEPS = [
   { key: "market", title: "Market", detail: "Yahoo Finance" },
   { key: "news", title: "News", detail: "Company headlines" },
   { key: "macro", title: "Macro", detail: "Economic indicators" },
+  { key: "fundamentals", title: "Fundamentals", detail: "Company ratios" },
   { key: "synthesis", title: "Memo", detail: "Research synthesis" },
   { key: "verify", title: "Fact check", detail: "Claim review" },
 ];
 const EXAMPLES = [["AAPL", "Apple"], ["MSFT", "Microsoft"], ["GOOGL", "Alphabet"], ["TSLA", "Tesla"],
                   ["RELIANCE.NS", "Reliance"], ["TCS.NS", "TCS"]];
 const RANGES = [["1M", 22], ["3M", 66], ["6M", Infinity]];
-const NAV_ITEMS = [["research", "Research", "search"], ["history", "History", "history"], ["about", "About", "info"]];
+const NAV_ITEMS = [["research", "Research", "search"], ["watchlist", "Watchlist", "star"], ["history", "History", "history"], ["about", "About", "info"]];
+const FUND_ROWS = [
+  ["market_cap", "Market cap", "cap"], ["revenue", "Revenue (last 12 months)", "cap"], ["trailing_pe", "P/E ratio", "num"],
+  ["forward_pe", "Forward P/E", "num"], ["price_to_book", "Price to book", "num"], ["eps_trailing", "Earnings per share", "num"],
+  ["profit_margin_pct", "Profit margin", "pct"], ["beta", "Beta", "num"], ["week52_high", "52-week high", "num"],
+  ["week52_low", "52-week low", "num"], ["sector", "Sector", "text"], ["industry", "Industry", "text"]];
+const FUND_WHY = {
+  timeout: "Yahoo Finance was too slow to answer.", no_data: "Yahoo Finance has no fundamentals for this ticker.",
+  malformed: "Yahoo Finance sent something unreadable.", upstream_error: "Yahoo Finance could not be reached.",
+  busy: "Several lookups are already waiting on Yahoo Finance." };
 
 async function api(path, options = {}) {
   const res = await fetch(path, {
@@ -65,6 +75,7 @@ function NavIcon({ name }) {
   const icon = {
     search: html`<circle cx="10.5" cy="10.5" r="6.25" /><path d="m15 15 4.25 4.25" />`,
     history: html`<path d="M3.75 12a8.25 8.25 0 1 0 2.4-5.84L3.75 8.5" /><path d="M3.75 4.5v4h4" /><path d="M12 7.5v5l3.1 1.8" />`,
+    star: html`<path d="m12 3.8 2.5 5.1 5.6.8-4 4 .9 5.6L12 16.6l-5 2.7.9-5.6-4-4 5.6-.8L12 3.8Z" />`,
     info: html`<circle cx="12" cy="12" r="8.25" /><path d="M12 11v5" /><path d="M12 7.5h.01" />`,
     admin: html`<path d="M12 3.2 19 6v5.1c0 4.4-2.9 7.7-7 9.7-4.1-2-7-5.3-7-9.7V6l7-2.8Z" /><path d="m9 11.8 2 2 4-4.2" />`,
   }[name];
@@ -131,6 +142,7 @@ function WorkspaceHeader({ page, ticker, setTicker, busy, research, devTimeoutSi
                            simulateTimeout, setSimulateTimeout }) {
   const headings = {
     research: ["Equity research", "Follow price action, company reporting and macro context."],
+    watchlist: ["Watchlist", "Prices for the tickers you follow."],
     history: ["Research archive", "Return to reports saved from previous company research."],
     about: ["About The Research Desk", "A transparent view of market data and supporting evidence."],
     admin: ["Administration", "Manage visibility into registered accounts and research activity."],
@@ -256,7 +268,7 @@ function ReliabilityTab({ job }) {
     ["Completeness", reliability.completeness], ["Freshness", reliability.freshness],
     ["Source quality", reliability.source_quality], ["Consistency", reliability.consistency],
   ];
-  const missing = ["market", "news", "macro"].filter((key) => job.agents[key] === "failed" || !Object.keys(job.data[key] || {}).length);
+  const missing = ["market", "news", "macro", "fundamentals"].filter((key) => job.agents[key] === "failed" || (key !== "fundamentals" && !Object.keys(job.data[key] || {}).length));
   const warnings = [...new Set([...(reliability.notes || []), ...(job.errors || [])])];
   return html`<div class="reliability-tab">
     <section class="reliability-summary dashboard-panel">
@@ -281,13 +293,14 @@ function ReliabilityTab({ job }) {
     <div class="reliability-notices">
       <section class="dashboard-panel notice-panel"><h2>Missing data</h2>
         ${missing.length ? html`<ul>${missing.map((key) => html`<li key=${key}>${key.charAt(0).toUpperCase() + key.slice(1)} evidence is unavailable.</li>`)}</ul>`
-          : html`<p class="empty-inline">All three research agents returned evidence.</p>`}
+          : html`<p class="empty-inline">Every research agent returned evidence.</p>`}
       </section>
       <section class="dashboard-panel notice-panel"><h2>Warnings and notes</h2>
         ${warnings.length ? html`<ul>${warnings.map((item, i) => html`<li key=${i}>${item}</li>`)}</ul>`
           : html`<p class="empty-inline">No additional reliability warnings.</p>`}
       </section>
     </div>
+    <${Trace} events=${job.events} />
   </div>`;
 }
 
@@ -489,19 +502,24 @@ function SourcesTab({ job }) {
   </div>`;
 }
 
-function Report({ job }) {
+function Report({ job, retry, watched, toggleWatch }) {
   const [activeTab, setActiveTab] = useState("overview");
   const { memo, data } = job;
   const market = data.market || {}, news = data.news || {}, macro = data.macro || {};
   const company = market.name && market.name !== job.ticker ? `${market.name} (${job.ticker})` : job.ticker;
-  const tabs = [["overview", "Overview"], ["memo", "Research Memo"], ["news", "News"],
+  const tabs = [["overview", "Overview"], ["fundamentals", "Fundamentals"], ["memo", "Research Memo"], ["news", "News"],
                 ["sources", "Sources"], ["reliability", "Reliability"]];
   return html`<article class="report">
     <header class="report-heading">
       <div><p class="eyebrow">RESEARCH REPORT</p><h1>${company}</h1>
         <p class="report-subtitle">${[market.exchange, market.currency].filter(Boolean).join(" · ") || `Ticker ${job.ticker}`}</p></div>
-      <span class="report-date">Generated ${date(job.created_at)}</span>
+      <div class="report-heading-actions">
+        <span class="report-date">Generated ${date(job.created_at)}</span>
+        <button type="button" class=${"button secondary-button" + (watched ? " on" : "")} aria-pressed=${watched}
+          onClick=${toggleWatch}>${watched ? "★ In watchlist" : "☆ Add to watchlist"}</button>
+      </div>
     </header>
+    ${(job.warnings || []).length > 0 && html`<div class="alert note" role="status">${job.warnings.map((w) => html`<p key=${w}>${w}</p>`)}</div>`}
     ${job.stage === "memo_ready" && html`<div class=${"report-completion" + (job.market_status === "timeout" ? " report-completion-partial" : "")} role="status">
       <strong>Research report complete</strong>
       <span>${job.market_status === "timeout"
@@ -516,6 +534,9 @@ function Report({ job }) {
     <div class="report-panels">
       <section id="panel-overview" class="report-panel" role="tabpanel" aria-labelledby="tab-overview" hidden=${activeTab !== "overview"}>
         <${OverviewTab} job=${job} market=${market} news=${news} macro=${macro} />
+      </section>
+      <section id="panel-fundamentals" class="report-panel" role="tabpanel" aria-labelledby="tab-fundamentals" hidden=${activeTab !== "fundamentals"}>
+        <${Fundamentals} job=${job} retry=${retry} />
       </section>
       <section id="panel-memo" class="report-panel" role="tabpanel" aria-labelledby="tab-memo" hidden=${activeTab !== "memo"}>
         <${MemoTab} job=${job} memo=${memo} />
@@ -532,6 +553,94 @@ function Report({ job }) {
     </div>
   </article>`;
 }
+
+const when = (s) => new Date(s).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const pctClass = (n) => (n == null ? "" : n < 0 ? "down" : "up");
+
+function fmtFund(kind, v, currency) {
+  if (kind === "text") return v;
+  if (kind === "cap") return `${currency ? currency + " " : ""}${compact(v)}`;
+  if (kind === "pct") return v.toFixed(2) + "%";
+  return v.toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+
+function Fundamentals({ job, retry }) {
+  const f = job.data.fundamentals;
+  const state = job.agents.fundamentals;
+  if (!f || !state || state === "pending") return html`<section class="dashboard-panel empty-state"><h2>Fundamentals unavailable</h2><p>This report has no fundamentals section.</p></section>`;
+  const currency = (job.data.market || {}).currency;
+  const labels = Object.fromEntries(FUND_ROWS.map(([k, l]) => [k, l]));
+  if (state === "failed") {
+    return html`<section id="fundamentals" class="dashboard-panel">
+      <h2>Fundamentals</h2>
+      <div class="alert note" role="status">
+        <b>Fundamentals could not be loaded.</b> ${FUND_WHY[f.reason] || ""}
+        ${f.attempts ? ` We tried ${f.attempts} time${f.attempts === 1 ? "" : "s"}.` : ""}
+        <p class="small">The price chart, news, economy and memo on this page do not depend on these figures, and the memo does not quote any.</p>
+        <button type="button" class="button plain" onClick=${retry}>Try again</button>
+      </div>
+    </section>`;
+  }
+  const partial = state === "partial";
+  return html`<section id="fundamentals" class="dashboard-panel">
+    <h2>Fundamentals ${partial && html`<span class="badge warn">Partial</span>`}</h2>
+    ${partial && html`<p class="muted small">Yahoo Finance did not provide every figure. Missing ones are marked, not estimated.</p>`}
+    <table class="facts fund"><tbody>${FUND_ROWS.map(([key, label, kind]) => {
+      const v = f.fields[key];
+      return html`<tr key=${key}><th scope="row">${label}</th>
+        <td class=${v === undefined ? "na" : ""}>${v === undefined ? "Not available" : fmtFund(kind, v, currency)}</td></tr>`;
+    })}</tbody></table>
+    ${f.rejected.length > 0 && html`<ul class="small muted">${f.rejected.map((r) => html`<li key=${r.field}>
+      ${labels[r.field]}: Yahoo sent an invalid value (${r.reason}), so it is left out.</li>`)}</ul>`}
+  </section>`;
+}
+
+function Trace({ events }) {
+  if (!events || events.length === 0) return null;
+  const t0 = new Date(events[0].at).getTime();
+  return html`<details class="trace"><summary>How this report was built (${events.length} steps)</summary>
+    <table class="list"><thead><tr><th>Step</th><th>Status</th><th class="num">Seconds in</th></tr></thead>
+      <tbody>${events.map((e) => html`<tr key=${e.seq}><td>${e.node}</td><td>${e.status}${e.detail ? ` (${e.detail})` : ""}</td>
+        <td class="num">${((new Date(e.at).getTime() - t0) / 1000).toFixed(2)}</td></tr>`)}</tbody></table>
+  </details>`;
+}
+
+function Watchlist({ items, open, remove, add, loading }) {
+  const [value, setValue] = useState("");
+  const [err, setErr] = useState("");
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!value.trim()) return;
+    try { await add(value.trim().toUpperCase()); setValue(""); setErr(""); } catch (x) { setErr(x.message); }
+  };
+  return html`<div>
+    <form class="inline" onSubmit=${submit}>
+      <input aria-label="Add ticker to watchlist" placeholder="Add a ticker, e.g. INFY.NS" maxlength="20" value=${value}
+             onInput=${(e) => setValue(e.target.value.toUpperCase())} />
+      <button class="button">Add</button>
+    </form>
+    ${err && html`<p class="alert" role="alert">${err}</p>`}
+    ${loading ? html`<p class="muted empty">Loading prices…</p>` : items.length === 0
+      ? html`<p class="muted empty">Nothing here yet. Add a ticker above, or use ☆ on any report.</p>`
+      : html`<table class="list"><thead><tr><th>Ticker</th><th class="num">Price</th><th class="num">Change</th><th></th></tr></thead>
+        <tbody>${items.map((w) => html`<tr key=${w.ticker}>
+          <td><button type="button" class="text" onClick=${() => open(w.ticker)}>${w.ticker}</button></td>
+          <td class="num">${w.price === null ? html`<span class="muted" title=${w.error}>n/a</span>` : `${w.currency ? w.currency + " " : ""}${money(w.price)}`}</td>
+          <td class=${"num " + pctClass(w.change_pct)}>${w.change_pct == null ? "" : signed(w.change_pct) + "%"}</td>
+          <td class="num"><button type="button" class="text subtle" aria-label=${"Remove " + w.ticker} onClick=${() => remove(w.ticker)}>Remove</button></td>
+        </tr>`)}</tbody></table>`}
+  </div>`;
+}
+
+function Indices({ items }) {
+  if (!items) return html`<div class="indices"><p class="muted">Loading markets…</p></div>`;
+  return html`<div class="indices">${items.map((x) => html`<div class="idx" key=${x.symbol}>
+    <span class="muted small">${x.name}</span>
+    <b>${x.price === null ? "n/a" : x.price.toLocaleString("en-US", { maximumFractionDigits: 2 })}</b>
+    <span class=${"small " + pctClass(x.change_pct)}>${x.price === null ? "Unavailable" : signed(x.change_pct) + "%"}</span>
+  </div>`)}</div>`;
+}
+
 
 function History({ items, open }) {
   if (!items.length) return html`<section class="history-empty">
@@ -676,8 +785,90 @@ function About() {
   </section>`;
 }
 
-function AuthPage({ onAuthenticate }) {
-  const [mode, setMode] = useState("signin");
+function Indices({ items }) {
+  if (!items) return html`<div class="indices"><p class="muted">Loading markets…</p></div>`;
+  return html`<div class="indices">${items.map((x) => html`<div class="idx" key=${x.symbol}>
+    <span class="muted small">${x.name}</span>
+    <b>${x.price === null ? "n/a" : x.price.toLocaleString("en-US", { maximumFractionDigits: 2 })}</b>
+    <span class=${"small " + pctClass(x.change_pct)}>${x.price === null ? "Unavailable" : signed(x.change_pct) + "%"}</span>
+  </div>`)}</div>`;
+}
+
+
+const Logo = () => html`<a class="brand" href="#/"><span class="brand-mark">RD</span>
+  <span class="brand-name">The Research Desk<small>EQUITY RESEARCH</small></span></a>`;
+
+
+function SiteNav() {
+  const jumpTo = (e) => { const a = e.target.closest("a[data-to]"); if (a) { e.preventDefault(); scrollTo(a.dataset.to); } };
+  return html`<header class="site" onClick=${jumpTo}><div class="inner">
+    <${Logo} />
+    <nav>
+      <a class="plainlink hide-sm" href="#/" data-to="how">How it works</a>
+      <a class="plainlink hide-sm" href="#/" data-to="features">Features</a>
+      <a class="plainlink" href="#/login">Log in</a><a class="button" href="#/signup">Sign up</a>
+    </nav>
+  </div></header>`;
+}
+
+function Footer() {
+  return html`<footer class="site"><div class="inner cols">
+    <div><${Logo} /><p class="small muted">Multi-agent investment research. For study and research only. Not financial advice.</p></div>
+    <div><b>Product</b><a href="#/signup">Create account</a><a href="#/login">Log in</a></div>
+    <div><b>Project</b><a href="https://github.com/AnaaOps/the-research-desk" target="_blank" rel="noreferrer">Source on GitHub</a>
+      <span class="small muted">An ESE project by Anushka Rajput, Alok Kharwar, Arpit and Angelina, CSE (AI), KIET.</span></div>
+  </div></footer>`;
+}
+
+function scrollTo(id) { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: "smooth" }); }
+
+const FEATURES = [
+  ["Four agents, one report", "Prices, news, the US economy and company fundamentals are collected at the same time, so a report takes seconds, not an afternoon."],
+  ["Checked before you see it", "A fact checker compares every figure in the memo with the collected data and sends it back for a rewrite if something is off."],
+  ["Honest about gaps", "If Yahoo Finance is slow or a field is missing, that part says so. Nothing is estimated or shown as zero."],
+  ["An evidence score", "A 0 to 100 score rates how complete, fresh and well sourced the data is. It rates the evidence, never the stock."],
+  ["Live watchlist", "Keep the tickers you follow in one place with current prices, and open a full report on any of them."],
+  ["Every source listed", "Each report links the pages the data came from, with the time it was fetched, and the memo downloads as Markdown."],
+];
+
+function Home({ markets }) {
+  const start = "#/signup";
+  return html`<div class="home" onClick=${(e) => { const a = e.target.closest("a[data-to]"); if (a) { e.preventDefault(); scrollTo(a.dataset.to); } }}>
+    <section class="hero">
+      <h1>Research any stock<br />in seconds</h1>
+      <p>Prices, news, the economy and company fundamentals in one place, with a written memo that is fact-checked
+        against the data. US and Indian shares.</p>
+      <p class="cta"><a class="button big" href=${start}>Sign up for free</a>
+        <a class="button plain big" href="#/login">Log in</a></p>
+      <div class="strip"><${Indices} items=${markets} /><p class="small muted">Live market indices, delayed.</p></div>
+    </section>
+
+    <section id="how" class="band">
+      <h2>From ticker to memo in four steps</h2>
+      <ol class="steps">
+        <li><b>1. Collect</b><span>Four agents fetch prices, headlines, FRED economic data and fundamentals in parallel.</span></li>
+        <li><b>2. Write</b><span>A language model drafts a short memo using only those figures.</span></li>
+        <li><b>3. Check</b><span>A second pass checks each number and claim, with one rewrite if needed.</span></li>
+        <li><b>4. Score</b><span>You get the memo, the sources and an evidence score.</span></li>
+      </ol>
+    </section>
+
+    <section id="features" class="band alt">
+      <h2>Built to be trusted, not just fast</h2>
+      <div class="grid3">${FEATURES.map(([t, d]) => html`<div class="card" key=${t}><h3>${t}</h3><p>${d}</p></div>`)}</div>
+    </section>
+
+    <section class="band final">
+      <h2>Start your first report</h2>
+      <p>Free account. No card. Your research is saved for next time.</p>
+      <a class="button big" href=${start}>Create your account</a>
+    </section>
+  </div>`;
+}
+
+
+function AuthPage({ onAuthenticate, initialMode }) {
+  const [mode, setMode] = useState(initialMode === "signup" ? "signup" : "signin");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -709,7 +900,7 @@ function AuthPage({ onAuthenticate }) {
   return html`<main class="auth-page">
     <div class="auth-shell">
       <header class="auth-header">
-        <a class="auth-brand" href="/" aria-label="The Research Desk">
+        <a class="auth-brand" href="#/" aria-label="The Research Desk">
           <span class="brand-mark" aria-hidden="true">RD</span>
           <span class="brand-name">The Research Desk<small>EQUITY RESEARCH</small></span>
         </a>
@@ -986,6 +1177,10 @@ function App() {
   const [authError, setAuthError] = useState("");
   const [user, setUser] = useState(null);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [markets, setMarkets] = useState(null);
+  const [watchlist, setWatchlist] = useState([]);
+  const [watchLoading, setWatchLoading] = useState(false);
+  const [route, setRoute] = useState(location.hash);
   const csrfToken = useRef("");
   const run = useRef(0);   // a newer request makes older polling loops stop
 
@@ -1014,7 +1209,7 @@ function App() {
 
   function clearPrivateState() {
     run.current++;
-    setTicker(""); setJob(null); setHistory([]); setHealth(null); setError(""); setBusy(false); setPage("research");
+    setTicker(""); setJob(null); setHistory([]); setWatchlist([]); setHealth(null); setError(""); setBusy(false); setPage("research");
     setSimulateMarketTimeout(false);
   }
 
@@ -1051,6 +1246,30 @@ function App() {
     try { setHistory(await privateApi("/api/history")); } catch (_) {}
   }
 
+  async function loadWatchlist() {
+    setWatchLoading(true);
+    try { setWatchlist(await privateApi("/api/watchlist")); } catch (_) {}
+    setWatchLoading(false);
+  }
+
+  async function addWatch(symbol) {
+    await privateApi("/api/watchlist", { method: "POST", headers: { "Content-Type": "application/json" },
+                                          body: JSON.stringify({ ticker: symbol }) });
+    await loadWatchlist();
+  }
+
+  async function removeWatch(symbol) {
+    await privateApi(`/api/watchlist/${encodeURIComponent(symbol)}`, { method: "DELETE" });
+    await loadWatchlist();
+  }
+
+  const toggleWatch = async (symbol) => {
+    try {
+      if (watchlist.some((w) => w.ticker === symbol)) await removeWatch(symbol);
+      else await addWatch(symbol);
+    } catch (e) { setError(e.message); }
+  };
+
   async function openRequestedReport() {
     const query = new URLSearchParams(location.search);
     if (query.get("job")) {
@@ -1063,6 +1282,8 @@ function App() {
 
   function initializeWorkspace() {
     loadHistory();
+    loadWatchlist();
+    api("/api/market/overview").then(setMarkets).catch(() => setMarkets([]));
     api("/api/health").then(setHealth).catch(() => {});
     openRequestedReport();
   }
@@ -1105,6 +1326,7 @@ function App() {
     setUser(currentUser);
     setAuthError("");
     setAuthState("authenticated");
+    window.history.replaceState(null, "", location.pathname + location.search);   // leave #/login or #/signup behind
     initializeWorkspace();
   }
 
@@ -1116,6 +1338,7 @@ function App() {
       clearPrivateState();
       setUser(null);
       setAuthState("anonymous");
+      location.hash = "#/";
       csrfToken.current = "";
       try { await refreshCsrf(); }
       catch (_) { setAuthError("You are signed out. Refresh the page to sign in again."); }
@@ -1158,12 +1381,21 @@ function App() {
 
   useEffect(() => {
     restoreSession();
+    api("/api/market/overview").then(setMarkets).catch(() => setMarkets([]));
+    const onHash = () => setRoute(location.hash);
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
   if (authState === "checking" || authState === "error") {
     return html`<${AuthLoading} error=${authState === "error" ? authError : ""} onRetry=${restoreSession} />`;
   }
-  if (authState === "anonymous") return html`<${AuthPage} onAuthenticate=${authenticate} />`;
+  if (authState === "anonymous") {
+    if (route === "#/login" || route === "#/signup") {
+      return html`<${AuthPage} key=${route} initialMode=${route === "#/signup" ? "signup" : "signin"} onAuthenticate=${authenticate} />`;
+    }
+    return html`<div class="page"><${SiteNav} /><${Home} markets=${markets} /><${Footer} /></div>`;
+  }
 
   return html`<div class="app-shell">
     <${Sidebar} page=${page} setPage=${setPage} historyCount=${history.length} home=${home}
@@ -1177,6 +1409,7 @@ function App() {
 
         ${page === "research" && html`<div class="research-page">
           <${AgentStatusCards} job=${job} busy=${busy} />
+          ${!job && !busy && html`<${Indices} items=${markets} />`}
           ${!job && !busy && html`<section class="intro content-panel">
             <div><p class="eyebrow">PUBLIC MARKETS / RESEARCH BRIEF</p>
               <h2>Read the company. Follow the evidence.</h2>
@@ -1190,13 +1423,15 @@ function App() {
           </section>`}
           ${job && job.errors.length > 0 && html`<div class="alert note"><b>Some data was missing</b>
             <ul>${job.errors.map((x) => html`<li key=${x}>${x}</li>`)}</ul></div>`}
+          ${job && (job.warnings || []).length > 0 && !job.memo && html`<div class="alert note">${job.warnings.map((w) => html`<p key=${w}>${w}</p>`)}</div>`}
           ${job && job.stage === "failed" && !job.memo && html`<section class="empty-state content-panel">
             <h2>Research could not be completed.</h2><p>Review the error above and try the ticker again.</p>
             <button type="button" class="button secondary-button" onClick=${() => research(ticker)}>Try again</button>
           </section>`}
           
 ${job && job.memo && html`
-  <${Report} job=${job} />
+  <${Report} job=${job} retry=${() => research(job.ticker)}
+    watched=${watchlist.some((w) => w.ticker === job.ticker)} toggleWatch=${() => toggleWatch(job.ticker)} />
   <${ChatAssistant}
     key=${job.job_id}
     job=${job}
@@ -1205,6 +1440,12 @@ ${job && job.memo && html`
 `}
 
         </div>`}
+
+        ${page === "watchlist" && html`<div class="page-content"><section class="dashboard-panel watchlist-panel">
+          <div class="section-heading"><div><p class="eyebrow">WATCHLIST</p><h2>Your tickers</h2></div></div>
+          <${Watchlist} items=${watchlist} loading=${watchLoading} open=${(t) => research(t)}
+            add=${addWatch} remove=${(t) => removeWatch(t).catch((e) => setError(e.message))} />
+        </section></div>`}
 
         ${page === "history" && html`<div class="page-content">
           <${History} items=${history} open=${open} />
