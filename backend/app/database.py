@@ -49,6 +49,12 @@ CREATE TABLE IF NOT EXISTS user_reports (
     created_at TEXT NOT NULL,
     PRIMARY KEY (user_id, job_id)
 );
+CREATE TABLE IF NOT EXISTS watchlist (
+    user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    ticker   TEXT NOT NULL,
+    added_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, ticker)
+);
 CREATE INDEX IF NOT EXISTS idx_reports_created ON reports(created_at DESC);
 """
 
@@ -146,3 +152,21 @@ def session_user(token_hash: str, now: str) -> Optional[User]:
 def delete_session(token_hash: str) -> None:
     with _connect() as c:
         c.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+
+
+# --- watchlist ----------------------------------------------------------------------------------------
+
+def watchlist(user_id: int) -> List[str]:
+    with _connect() as c:
+        rows = c.execute("SELECT ticker FROM watchlist WHERE user_id = ? ORDER BY added_at", (user_id,)).fetchall()
+    return [r[0] for r in rows]
+
+
+def watch_add(user_id: int, ticker: str) -> None:
+    with _connect() as c:
+        c.execute("INSERT OR IGNORE INTO watchlist VALUES (?, ?, ?)", (user_id, ticker, now_iso()))
+
+
+def watch_remove(user_id: int, ticker: str) -> None:
+    with _connect() as c:
+        c.execute("DELETE FROM watchlist WHERE user_id = ? AND ticker = ?", (user_id, ticker))

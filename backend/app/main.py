@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import auth, database, llm
+from . import auth, database, llm, markets
 from .config import BACKEND_DIR, settings
 from .export import to_markdown
 from .graph import graph
@@ -117,6 +117,36 @@ def logout(request: Request, response: Response):
 @app.get("/api/auth/me", response_model=User)
 def me(user: User = Depends(auth.current_user)):
     return user
+
+
+MAX_WATCHLIST = 25
+
+
+@app.get("/api/market/overview")
+def market_overview():
+    return markets.overview()
+
+
+@app.get("/api/watchlist")
+def get_watchlist(user: User = Depends(auth.current_user)):
+    tickers = database.watchlist(user.id)
+    q = markets.quotes(tickers) if tickers else {}
+    return [{"ticker": t, **q[t]} for t in tickers]
+
+
+@app.post("/api/watchlist", status_code=201)
+def add_watch(req: ResearchRequest, user: User = Depends(auth.current_user)):
+    ticker = clean_ticker(req.ticker)
+    current = database.watchlist(user.id)
+    if ticker not in current and len(current) >= MAX_WATCHLIST:
+        raise HTTPException(409, f"Your watchlist is full ({MAX_WATCHLIST} tickers). Remove one first.")
+    database.watch_add(user.id, ticker)
+    return {"ticker": ticker}
+
+
+@app.delete("/api/watchlist/{ticker}", status_code=204)
+def remove_watch(ticker: str, user: User = Depends(auth.current_user)):
+    database.watch_remove(user.id, clean_ticker(ticker))
 
 
 @app.post("/api/research", response_model=JobStatus, status_code=202)

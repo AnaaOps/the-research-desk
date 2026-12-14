@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from app import jobs, main
+from app import jobs, main, markets
 from app.config import settings
 from app.schemas import AgentResult, Source
 
@@ -59,6 +59,7 @@ def isolate(tmp_path, monkeypatch):
         monkeypatch.setattr(settings, key, "")
     monkeypatch.setattr(settings, "password_iterations", 1000)     # fast hashing for tests
     jobs.clear()
+    markets.clear()
     main._hits.clear()
 
 

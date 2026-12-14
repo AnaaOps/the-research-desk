@@ -166,7 +166,7 @@ function Fundamentals({ job, retry }) {
         <b>Fundamentals could not be loaded.</b> ${FUND_WHY[f.reason] || ""}
         ${f.attempts ? ` We tried ${f.attempts} time${f.attempts === 1 ? "" : "s"}.` : ""}
         <p class="small">The price chart, news, economy and memo on this page do not depend on these figures, and the memo does not quote any.</p>
-        <button type="button" class="button plain" onClick=${retry}>Try again</button>
+        <button type="button" class="btn ghost" onClick=${retry}>Try again</button>
       </div>
     </section>`;
   }
@@ -202,7 +202,7 @@ function jump(e) {
   if (el) el.scrollIntoView({ behavior: "smooth" });
 }
 
-function Report({ job, retry }) {
+function Report({ job, retry, watched, toggleWatch }) {
   const { memo, data } = job;
   const m = data.market || {}, n = data.news || {}, e = data.macro || {};
   const priced = m.last_close !== undefined;
@@ -212,7 +212,10 @@ function Report({ job, retry }) {
         <h1>${m.name && m.name !== job.ticker ? `${m.name} (${job.ticker})` : job.ticker}</h1>
         <p class="muted">${[m.exchange, m.currency].filter(Boolean).join(" · ")}</p>
       </div>
-      <a class="button plain" href=${`/api/research/${job.job_id}/memo.md`}>Download memo</a>
+      <div class="actions">
+        <button type="button" class=${"btn " + (watched ? "ghost on" : "ghost")} onClick=${toggleWatch}>${watched ? "★ In watchlist" : "☆ Add to watchlist"}</button>
+        <a class="btn ghost" href=${`/api/research/${job.job_id}/memo.md`}>Download memo</a>
+      </div>
     </div>
 
     ${priced && html`<div class="quote">
@@ -282,19 +285,55 @@ function Report({ job, retry }) {
 }
 
 
+
+const when = (s) => new Date(s).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const pctClass = (n) => (n === undefined ? "" : n < 0 ? "down" : "up");
+
 function History({ items, open }) {
-  return html`<section class="history">
-    <h2>Your recent research</h2>
-    <table class="list"><thead><tr><th>Ticker</th><th>When</th><th class="num">Evidence score</th></tr></thead>
-      <tbody>${items.map((h) => html`<tr key=${h.job_id}>
-        <td><button type="button" class="text" onClick=${() => open(h)}>${h.ticker}</button></td>
-        <td>${new Date(h.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</td>
-        <td class="num">${h.score}</td>
-      </tr>`)}</tbody></table>
-  </section>`;
+  if (items.length === 0) return html`<p class="muted empty">Reports you run will be listed here.</p>`;
+  return html`<table class="list"><thead><tr><th>Ticker</th><th>When</th><th class="num">Evidence score</th></tr></thead>
+    <tbody>${items.map((h) => html`<tr key=${h.job_id}>
+      <td><button type="button" class="text" onClick=${() => open(h)}>${h.ticker}</button></td>
+      <td>${when(h.created_at)}</td><td class="num">${h.score}</td></tr>`)}</tbody></table>`;
 }
 
-// ---- live progress: WebSocket first, plain polling if the socket is unavailable --------------------------------
+function Watchlist({ items, open, remove, add, loading }) {
+  const [value, setValue] = useState("");
+  const [err, setErr] = useState("");
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!value.trim()) return;
+    try { await add(value.trim().toUpperCase()); setValue(""); setErr(""); } catch (x) { setErr(x.message); }
+  };
+  return html`<div>
+    <form class="inline" onSubmit=${submit}>
+      <input aria-label="Add ticker to watchlist" placeholder="Add a ticker, e.g. INFY.NS" maxlength="20" value=${value}
+             onInput=${(e) => setValue(e.target.value.toUpperCase())} />
+      <button class="btn solid">Add</button>
+    </form>
+    ${err && html`<p class="alert" role="alert">${err}</p>`}
+    ${loading ? html`<p class="muted empty">Loading prices…</p>` : items.length === 0
+      ? html`<p class="muted empty">Nothing here yet. Add a ticker above, or use ☆ on any report.</p>`
+      : html`<table class="list"><thead><tr><th>Ticker</th><th class="num">Price</th><th class="num">Change</th><th></th></tr></thead>
+        <tbody>${items.map((w) => html`<tr key=${w.ticker}>
+          <td><button type="button" class="text" onClick=${() => open(w.ticker)}>${w.ticker}</button></td>
+          <td class="num">${w.price === null ? html`<span class="muted" title=${w.error}>n/a</span>` : `${w.currency ? w.currency + " " : ""}${money(w.price)}`}</td>
+          <td class=${"num " + pctClass(w.change_pct)}>${w.change_pct === undefined ? "" : signed(w.change_pct) + "%"}</td>
+          <td class="num"><button type="button" class="text subtle" aria-label=${"Remove " + w.ticker} onClick=${() => remove(w.ticker)}>Remove</button></td>
+        </tr>`)}</tbody></table>`}
+  </div>`;
+}
+
+function Indices({ items }) {
+  if (!items) return html`<div class="indices"><p class="muted">Loading markets…</p></div>`;
+  return html`<div class="indices">${items.map((x) => html`<div class="idx" key=${x.symbol}>
+    <span class="muted small">${x.name}</span>
+    <b>${x.price === null ? "n/a" : x.price.toLocaleString("en-US", { maximumFractionDigits: 2 })}</b>
+    <span class=${"small " + pctClass(x.change_pct)}>${x.price === null ? "Unavailable" : signed(x.change_pct) + "%"}</span>
+  </div>`)}</div>`;
+}
+
+// ---- live progress: WebSocket first, plain polling if the socket is unavailable ------------------------------
 function watch(job, onUpdate) {
   return new Promise((resolve) => {
     let finished = false, ws;
@@ -314,71 +353,79 @@ function watch(job, onUpdate) {
   });
 }
 
-// ---- layout ------------------------------------------------------------------------------------------------------
-function Header({ user, onLogout, children }) {
-  return html`<header class="top"><div class="wrap">
-    <a class="brand" href="#/">The Research Desk</a>
-    ${children}
-    <nav class="nav">
-      ${user ? html`<a href="#/dashboard">Dashboard</a><span class="who" title=${user.email}>${user.name}</span>
-                    <button type="button" class="text" onClick=${onLogout}>Log out</button>`
-             : html`<a href="#/login">Log in</a><a class="button solid" href="#/signup">Sign up</a>`}
+// ---- shared layout ------------------------------------------------------------------------------------------------
+const Logo = () => html`<a class="logo" href="#/"><span class="mark">R</span>Research Desk</a>`;
+
+function SiteNav({ user, onLogout }) {
+  const jumpTo = (e) => { const a = e.target.closest("a[data-to]"); if (a) { e.preventDefault(); scrollTo(a.dataset.to); } };
+  return html`<header class="site" onClick=${jumpTo}><div class="inner">
+    <${Logo} />
+    <nav>
+      <a class="plainlink hide-sm" href="#/" data-to="how">How it works</a>
+      <a class="plainlink hide-sm" href="#/" data-to="features">Features</a>
+      ${user ? html`<a class="plainlink" href="#/dashboard">Dashboard</a><button type="button" class="btn ghost" onClick=${onLogout}>Log out</button>`
+             : html`<a class="plainlink" href="#/login">Log in</a><a class="btn solid" href="#/signup">Sign up</a>`}
     </nav>
   </div></header>`;
 }
 
 function Footer() {
-  return html`<footer><div class="wrap">
-    <p>An ESE project by Anushka Rajput, Alok Kharwar, Arpit and Angelina · CSE (Artificial Intelligence), KIET.</p>
-    <p>For study and research only. Not financial advice.</p>
+  return html`<footer class="site"><div class="inner cols">
+    <div><${Logo} /><p class="small muted">Multi-agent investment research. For study and research only. Not financial advice.</p></div>
+    <div><b>Product</b><a href="#/signup">Create account</a><a href="#/login">Log in</a><a href="#/dashboard">Dashboard</a></div>
+    <div><b>Project</b><a href="https://github.com/AnaaOps/the-research-desk" target="_blank" rel="noreferrer">Source on GitHub</a>
+      <span class="small muted">An ESE project by Anushka Rajput, Alok Kharwar, Arpit and Angelina, CSE (AI), KIET.</span></div>
   </div></footer>`;
 }
 
-// ---- pages -------------------------------------------------------------------------------------------------------
-function Home({ user }) {
+function scrollTo(id) { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: "smooth" }); }
+
+// ---- home ---------------------------------------------------------------------------------------------------------
+const FEATURES = [
+  ["Four agents, one report", "Prices, news, the US economy and company fundamentals are collected at the same time, so a report takes seconds, not an afternoon."],
+  ["Checked before you see it", "A fact checker compares every figure in the memo with the collected data and sends it back for a rewrite if something is off."],
+  ["Honest about gaps", "If Yahoo Finance is slow or a field is missing, that part says so. Nothing is estimated or shown as zero."],
+  ["An evidence score", "A 0 to 100 score rates how complete, fresh and well sourced the data is. It rates the evidence, never the stock."],
+  ["Live watchlist", "Keep the tickers you follow in one place with current prices, and open a full report on any of them."],
+  ["Every source listed", "Each report links the pages the data came from, with the time it was fetched, and the memo downloads as Markdown."],
+];
+
+function Home({ user, markets }) {
   const start = user ? "#/dashboard" : "#/signup";
-  return html`<div>
+  return html`<div class="home" onClick=${(e) => { const a = e.target.closest("a[data-to]"); if (a) { e.preventDefault(); scrollTo(a.dataset.to); } }}>
     <section class="hero">
-      <h1>Look a company up before you form an opinion</h1>
-      <p class="lead">Enter a ticker. Four research agents collect prices, news, the economic backdrop and company
-        fundamentals at the same time. A fifth writes a short memo, and a sixth checks it against the data. Every
-        source is listed, and every gap is shown as a gap.</p>
-      <p class="cta"><a class="button solid big" href=${start}>${user ? "Open your dashboard" : "Create a free account"}</a>
-        ${!user && html`<a class="button plain big" href="#/login">I already have an account</a>`}</p>
+      <h1>Research any stock<br />in seconds</h1>
+      <p>Prices, news, the economy and company fundamentals in one place, with a written memo that is fact-checked
+        against the data. US and Indian shares.</p>
+      <p class="cta"><a class="btn solid big" href=${start}>${user ? "Open dashboard" : "Sign up for free"}</a>
+        ${!user && html`<a class="btn ghost big" href="#/login">Log in</a>`}</p>
+      <div class="strip"><${Indices} items=${markets} /><p class="small muted">Live market indices, delayed.</p></div>
     </section>
 
-    <section class="how">
-      <h2>How a report is made</h2>
+    <section id="how" class="band">
+      <h2>From ticker to memo in four steps</h2>
       <ol class="steps">
-        <li><b>Collect</b><span>Prices and fundamentals from Yahoo Finance, headlines from Finnhub or Yahoo, US economic
-          data from FRED. All four run in parallel.</span></li>
-        <li><b>Write</b><span>A language model drafts the memo using only the collected figures. Without a key, a fixed
-          template does it.</span></li>
-        <li><b>Check</b><span>A fact checker compares every number and claim with the data and sends the memo back for
-          one rewrite if something is off.</span></li>
-        <li><b>Score</b><span>An evidence score from 0 to 100 rates completeness, freshness, source quality and
-          consistency. It rates the data, not the stock.</span></li>
+        <li><b>1. Collect</b><span>Four agents fetch prices, headlines, FRED economic data and fundamentals in parallel.</span></li>
+        <li><b>2. Write</b><span>A language model drafts a short memo using only those figures.</span></li>
+        <li><b>3. Check</b><span>A second pass checks each number and claim, with one rewrite if needed.</span></li>
+        <li><b>4. Score</b><span>You get the memo, the sources and an evidence score.</span></li>
       </ol>
     </section>
 
-    <section class="points">
-      <div><h3>When a source is slow, you are told</h3><p>If Yahoo Finance times out on fundamentals, that part shows as
-        unavailable. The rest of the report still arrives, and nothing is filled in with made-up numbers.</p></div>
-      <div><h3>Partial data stays partial</h3><p>Missing or invalid fields are marked "Not available" with the reason,
-        not shown as zero, and the evidence score drops to match.</p></div>
-      <div><h3>Your research is kept</h3><p>Each report is saved to your account. Come back later from the dashboard
-        and open it again, or download the memo as Markdown.</p></div>
+    <section id="features" class="band alt">
+      <h2>Built to be trusted, not just fast</h2>
+      <div class="grid3">${FEATURES.map(([t, d]) => html`<div class="card" key=${t}><h3>${t}</h3><p>${d}</p></div>`)}</div>
     </section>
 
-    <section class="closing">
-      <h2>Not a trading tool</h2>
-      <p>The Research Desk does not predict prices or tell you what to buy. It gathers evidence and shows how
-        trustworthy that evidence is.</p>
-      <p><a class="button solid" href=${start}>${user ? "Go to the dashboard" : "Get started"}</a></p>
+    <section class="band final">
+      <h2>Start your first report</h2>
+      <p>Free account. No card. Your research is saved for next time.</p>
+      <a class="btn solid big" href=${start}>${user ? "Open dashboard" : "Create your account"}</a>
     </section>
   </div>`;
 }
 
+// ---- sign up / log in -----------------------------------------------------------------------------------------------
 function AuthPage({ mode, onDone }) {
   const signup = mode === "signup";
   const [form, setForm] = useState({ name: "", email: "", password: "" });
@@ -396,42 +443,62 @@ function AuthPage({ mode, onDone }) {
     if (!form.password) return setError("Please enter your password.");
     setBusy(true);
     try {
-      const user = await post(signup ? "/api/auth/signup" : "/api/auth/login", signup ? form : { email: form.email, password: form.password });
-      onDone(user);
+      onDone(await post(signup ? "/api/auth/signup" : "/api/auth/login", signup ? form : { email: form.email, password: form.password }));
     } catch (err) {
       setError(err.message === "Failed to fetch" ? "Cannot reach the server. Is it running?" : err.message);
       setBusy(false);
     }
   }
 
-  return html`<div class="auth">
-    <h1>${signup ? "Create your account" : "Welcome back"}</h1>
-    <p class="muted">${signup ? "Free. Your research history is saved to your account." : "Log in to see your dashboard and past reports."}</p>
-    <form onSubmit=${submit} noValidate>
-      ${signup && html`<label>Name<input value=${form.name} onInput=${set("name")} autocomplete="name" maxlength="60" /></label>`}
-      <label>Email<input type="email" value=${form.email} onInput=${set("email")} autocomplete="email" maxlength="254" /></label>
-      <label>Password<span class="pw">
-        <input type=${show ? "text" : "password"} value=${form.password} onInput=${set("password")} maxlength="128"
-               autocomplete=${signup ? "new-password" : "current-password"} />
-        <button type="button" class="text" onClick=${() => setShow(!show)}>${show ? "Hide" : "Show"}</button></span>
-        ${signup && html`<small>At least 8 characters.</small>`}</label>
-      ${error && html`<p class="alert" role="alert">${error}</p>`}
-      <button class="button solid wide" disabled=${busy}>${busy ? "Please wait…" : signup ? "Sign up" : "Log in"}</button>
-    </form>
-    <p class="switch">${signup ? html`Already registered? <a href="#/login">Log in</a>`
-                                : html`New here? <a href="#/signup">Create an account</a>`}</p>
+  return html`<div class="authwrap">
+    <aside class="brandpanel">
+      <${Logo} />
+      <h2>${signup ? "Research with evidence, not hunches." : "Good to see you again."}</h2>
+      <ul>
+        <li>Prices, news, economy and fundamentals in one report</li>
+        <li>Every number checked against its source</li>
+        <li>Your watchlist and past reports, saved</li>
+      </ul>
+    </aside>
+    <div class="formside">
+      <form onSubmit=${submit} noValidate>
+        <h1>${signup ? "Create your account" : "Log in to your account"}</h1>
+        <p class="muted">${signup ? "It takes less than a minute." : "Enter your email and password."}</p>
+        ${signup && html`<label>Full name<input value=${form.name} onInput=${set("name")} autocomplete="name" maxlength="60" /></label>`}
+        <label>Email address<input type="email" value=${form.email} onInput=${set("email")} autocomplete="email" maxlength="254" /></label>
+        <label>Password<span class="pw">
+          <input type=${show ? "text" : "password"} value=${form.password} onInput=${set("password")} maxlength="128"
+                 autocomplete=${signup ? "new-password" : "current-password"} />
+          <button type="button" class="text" onClick=${() => setShow(!show)}>${show ? "Hide" : "Show"}</button></span>
+          ${signup && html`<small>At least 8 characters.</small>`}</label>
+        ${error && html`<p class="alert" role="alert">${error}</p>`}
+        <button class="btn solid wide" disabled=${busy}>${busy ? "Please wait…" : signup ? "Create account" : "Log in"}</button>
+        <p class="switch">${signup ? html`Already have an account? <a href="#/login">Log in</a>`
+                                    : html`New to Research Desk? <a href="#/signup">Sign up</a>`}</p>
+        <p class="small muted">For study and research only. Not financial advice.</p>
+      </form>
+    </div>
   </div>`;
 }
 
-function Dashboard({ user, health }) {
+// ---- dashboard ----------------------------------------------------------------------------------------------------
+const NAV = [["overview", "Overview", "◧"], ["watchlist", "Watchlist", "★"], ["history", "My reports", "☰"]];
+
+function Dashboard({ user, health, markets, onLogout }) {
+  const [view, setView] = useState("overview");
   const [ticker, setTicker] = useState("");
   const [job, setJob] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState([]);
-  const run = useRef(0);   // a newer request makes older loops stop
+  const [watchItems, setWatchItems] = useState([]);
+  const [watchLoading, setWatchLoading] = useState(true);
+  const run = useRef(0);
 
   const loadHistory = () => api("/api/history").then(setHistory).catch(() => {});
+  const loadWatch = () => api("/api/watchlist").then((w) => { setWatchItems(w); setWatchLoading(false); }).catch(() => setWatchLoading(false));
+  const addWatch = async (t) => { await post("/api/watchlist", { ticker: t }); await loadWatch(); };
+  const removeWatch = async (t) => { await api(`/api/watchlist/${encodeURIComponent(t)}`, { method: "DELETE" }); loadWatch(); };
 
   async function follow(start) {
     const mine = ++run.current;
@@ -443,7 +510,7 @@ function Dashboard({ user, health }) {
         const final = await watch(current, (j) => mine === run.current && setJob(j));
         if (final) current = final;
       }
-      while (mine === run.current) {                       // polling: fallback, and also confirms the final state
+      while (mine === run.current) {
         setJob(current);
         if (current.stage === "memo_ready" || current.stage === "failed") break;
         await new Promise((r) => setTimeout(r, 1000));
@@ -455,84 +522,102 @@ function Dashboard({ user, health }) {
     if (mine === run.current) { setBusy(false); loadHistory(); }
   }
 
+  const reporting = busy || job || error;
   const research = (symbol) => {
     const value = symbol.trim().toUpperCase();
     if (!value) return setError("Type a ticker first, for example AAPL.");
     setTicker(value);
     follow(() => post("/api/research", { ticker: value }));
+    window.scrollTo(0, 0);
   };
   const open = (h) => { setTicker(h.ticker); follow(() => api(`/api/research/${h.job_id}`)); window.scrollTo(0, 0); };
+  const back = (v) => { run.current++; setJob(null); setError(""); setBusy(false); setView(v); };
+  const watched = job && watchItems.some((w) => w.ticker === job.ticker);
+  const toggleWatch = () => (watched ? removeWatch(job.ticker) : addWatch(job.ticker).catch((e) => setError(e.message)));
 
   useEffect(() => {
-    loadHistory();
+    loadHistory(); loadWatch();
     const q = new URLSearchParams(location.search);
     if (q.get("job")) follow(() => api(`/api/research/${encodeURIComponent(q.get("job"))}`));
     else if (q.get("ticker")) research(q.get("ticker"));
-    return () => { run.current++; };
+    const timer = setInterval(loadWatch, 60000);          // keep watchlist prices fresh
+    return () => { run.current++; clearInterval(timer); };
   }, []);
 
-  return html`<div>
-    <section class="bar">
-      <form onSubmit=${(e) => { e.preventDefault(); research(ticker); }}>
-        <input id="ticker" aria-label="Stock ticker" value=${ticker} maxlength="20" autocomplete="off"
-               placeholder="Ticker, e.g. AAPL or TCS.NS" onInput=${(e) => setTicker(e.target.value.toUpperCase())} />
-        <button class="button" disabled=${busy}>${busy ? "Working…" : "Search"}</button>
-      </form>
-    </section>
-    <main>
-      ${!job && !busy && html`<section class="intro">
-        <h1>Hello, ${user.name.split(" ")[0]}</h1>
-        <p>Type a ticker above to start a report: six months of prices, company fundamentals, recent headlines, the
-          US economic picture and a short memo with every source listed. Indian shares end in .NS.</p>
-        <p>Try ${EXAMPLES.map(([t, name], i) => html`<span key=${t}>${i ? ", " : ""}
-          <button type="button" class="text" onClick=${() => research(t)}>${name}</button></span>`)}.</p>
-        ${health && !health.llm && html`<p class="muted small">No language model key is set on this server, so memos use a fixed template.</p>`}
-      </section>`}
-
+  const first = user.name.split(" ")[0];
+  const pane = reporting ? html`<div>
+      <button type="button" class="text back" onClick=${() => back("overview")}>← Back to overview</button>
       ${error && html`<p class="alert" role="alert">${error}</p>`}
       ${job && busy && html`<${Progress} job=${job} />`}
       ${job && job.warnings && job.warnings.length > 0 && html`<div class="alert note" role="status"><b>Partial data</b>
         <ul>${job.warnings.map((x) => html`<li key=${x}>${x}</li>`)}</ul></div>`}
       ${job && job.errors.length > 0 && html`<div class="alert note"><b>Some data was missing</b>
         <ul>${job.errors.map((x) => html`<li key=${x}>${x}</li>`)}</ul></div>`}
-      ${job && job.memo && html`<${Report} job=${job} retry=${() => research(job.ticker)} />`}
-      ${history.length > 0 ? html`<${History} items=${history} open=${open} />`
-        : !job && html`<p class="muted empty">Your finished reports will be listed here.</p>`}
-    </main>
+      ${job && job.memo && html`<${Report} job=${job} retry=${() => research(job.ticker)} watched=${watched} toggleWatch=${toggleWatch} />`}
+    </div>`
+    : view === "watchlist" ? html`<div><h1 class="ptitle">Watchlist</h1>
+        <${Watchlist} items=${watchItems} loading=${watchLoading} open=${research} remove=${removeWatch} add=${addWatch} /></div>`
+    : view === "history" ? html`<div><h1 class="ptitle">My reports</h1><${History} items=${history} open=${open} /></div>`
+    : html`<div>
+        <h1 class="ptitle">Hello, ${first}</h1>
+        <p class="muted">Search a ticker above to run a full report. Indian shares end in .NS.</p>
+        <${Indices} items=${markets} />
+        <p class="chips">Try ${EXAMPLES.map(([t, name]) => html`<button type="button" class="chip" key=${t} onClick=${() => research(t)}>${name}</button>`)}</p>
+        ${health && !health.llm && html`<p class="muted small">No language model key is set on this server, so memos use a fixed template.</p>`}
+        <div class="duo">
+          <section class="panel"><h2>Watchlist</h2>
+            <${Watchlist} items=${watchItems} loading=${watchLoading} open=${research} remove=${removeWatch} add=${addWatch} /></section>
+          <section class="panel"><h2>Recent reports</h2><${History} items=${history.slice(0, 6)} open=${open} /></section>
+        </div>
+      </div>`;
+
+  return html`<div class="dash">
+    <header class="dtop">
+      <${Logo} />
+      <form onSubmit=${(e) => { e.preventDefault(); research(ticker); }}>
+        <input id="ticker" aria-label="Stock ticker" value=${ticker} maxlength="20" autocomplete="off"
+               placeholder="Search a ticker, e.g. AAPL or TCS.NS" onInput=${(e) => setTicker(e.target.value.toUpperCase())} />
+        <button class="btn solid" disabled=${busy}>${busy ? "Working…" : "Research"}</button>
+      </form>
+      <div class="me"><span class="avatar" title=${user.email}>${user.name.trim()[0].toUpperCase()}</span>
+        <span class="hide-sm">${user.name}</span><button type="button" class="text" onClick=${onLogout}>Log out</button></div>
+    </header>
+    <div class="dbody">
+      <nav class="side">${NAV.map(([key, label, icon]) => html`<button type="button" key=${key}
+        class=${!reporting && view === key ? "on" : ""} onClick=${() => back(key)}><span aria-hidden="true">${icon}</span>${label}</button>`)}</nav>
+      <main class="dmain">${pane}</main>
+    </div>
   </div>`;
 }
 
 function App() {
   const route = useRoute();
-  const [user, setUser] = useState(undefined);     // undefined = still checking
+  const [user, setUser] = useState(undefined);
   const [health, setHealth] = useState(null);
+  const [markets, setMarkets] = useState(null);
 
   useEffect(() => {
     api("/api/auth/me").then(setUser).catch(() => setUser(null));
     api("/api/health").then(setHealth).catch(() => {});
+    const load = () => api("/api/market/overview").then(setMarkets).catch(() => {});
+    load();
+    const t = setInterval(load, 60000);
+    return () => clearInterval(t);
   }, []);
 
   const logout = async () => { await api("/api/auth/logout", { method: "POST" }).catch(() => {}); setUser(null); go("/"); };
   const signedIn = (u) => { setUser(u); go("/dashboard"); };
 
-  // Pages that need an account send visitors to log in; the login page sends signed-in users on.
   useEffect(() => {
     if (user === undefined) return;
     if (!user && route === "/dashboard") go("/login");
     if (user && (route === "/login" || route === "/signup")) go("/dashboard");
   }, [user, route]);
 
-  let page;
-  if (user === undefined) page = html`<p class="boot">Loading…</p>`;
-  else if (route === "/dashboard") page = user ? html`<${Dashboard} user=${user} health=${health} />` : null;
-  else if (route === "/login" || route === "/signup") page = user ? null : html`<${AuthPage} key=${route} mode=${route.slice(1)} onDone=${signedIn} />`;
-  else page = html`<${Home} user=${user} />`;
-
-  return html`<div class="page">
-    <${Header} user=${user} onLogout=${logout} />
-    <div class="content wrap">${page}</div>
-    <${Footer} />
-  </div>`;
+  if (user === undefined) return html`<p class="boot">Loading…</p>`;
+  if (route === "/dashboard") return user ? html`<${Dashboard} user=${user} health=${health} markets=${markets} onLogout=${logout} />` : null;
+  if (route === "/login" || route === "/signup") return user ? null : html`<${AuthPage} key=${route} mode=${route.slice(1)} onDone=${signedIn} />`;
+  return html`<div class="page"><${SiteNav} user=${user} onLogout=${logout} /><${Home} user=${user} markets=${markets} /><${Footer} /></div>`;
 }
 
 ReactDOM.createRoot(document.getElementById("root")).render(html`<${App} />`);
