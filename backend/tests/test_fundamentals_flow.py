@@ -31,7 +31,7 @@ def test_partial_fundamentals_warn_and_lower_score(client, fake_agents):
     assert job["agents"]["fundamentals"] == "partial" and job["stage"] == "memo_ready"
     assert job["warnings"] == ["Fundamentals are incomplete: Yahoo Finance gave no usable value for Forward P/E."]
     assert job["reliability"]["completeness"] == 88 and job["reliability"]["score"] < full["score"]
-    assert any("only some fields" in n for n in job["reliability"]["notes"])
+    assert any("partial evidence" in n for n in job["reliability"]["notes"])
 
 
 def test_timeout_does_not_block_other_agents_or_invent_numbers(client, fake_agents):

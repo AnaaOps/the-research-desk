@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from app import jobs, main, markets
+from app import auth, jobs, main, markets
 from app.config import settings
 from app.schemas import AgentResult, Source
 
@@ -40,14 +40,16 @@ def macro(ok=True):
 
 
 def fundamentals(status="ok"):
+    """status: "ok" (all fields), "partial" (one missing) or "failed" (Yahoo timed out)."""
     fields = {"market_cap": 3_000_000_000_000, "trailing_pe": 31.2, "sector": "Technology"}
     if status == "failed":
-        return AgentResult(agent="fundamentals", ok=False, status="failed",
+        return AgentResult(agent="fundamentals", ok=False, status="timeout",
                            errors=["Yahoo Finance did not answer within 8 seconds (2 attempts)."],
                            summary={"reason": "timeout", "fields": {}, "missing": ["market_cap", "trailing_pe"],
                                     "rejected": [], "attempts": 2, "elapsed_ms": 16000})
     missing = ["forward_pe"] if status == "partial" else []
-    return AgentResult(agent="fundamentals", status=status, sources=[Source(name="Yahoo Finance (yfinance)", data_as_of=now())],
+    return AgentResult(agent="fundamentals", status="partial" if status == "partial" else "success",
+                       sources=[Source(name="Yahoo Finance (yfinance)", data_as_of=now())],
                        summary={"reason": None, "fields": fields, "missing": missing, "rejected": [],
                                 "attempts": 1, "elapsed_ms": 120})
 
@@ -57,10 +59,10 @@ def isolate(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "database_path", str(tmp_path / "test.db"))
     for key in ("groq_api_key", "anthropic_api_key", "fred_api_key", "finnhub_api_key"):
         monkeypatch.setattr(settings, key, "")
-    monkeypatch.setattr(settings, "password_iterations", 1000)     # fast hashing for tests
     jobs.clear()
     markets.clear()
     main._hits.clear()
+    auth._auth_hits.clear()
 
 
 @pytest.fixture
@@ -79,15 +81,18 @@ def fake_agents(monkeypatch):
 
 
 @pytest.fixture
-def anon():
-    """A visitor who is not logged in."""
+def client():
     with TestClient(main.app) as c:
+        csrf = c.get("/api/auth/csrf").json()["csrf_token"]
+        registered = c.post("/api/auth/signup", json={"name": "Test User", "email": "test@example.com",
+                                                       "password": "correct horse battery staple"},
+                            headers={"X-CSRF-Token": csrf})
+        assert registered.status_code == 201
+        c.headers.update({"X-CSRF-Token": c.get("/api/auth/csrf").json()["csrf_token"]})
         yield c
 
 
 @pytest.fixture
-def client(anon):
-    """A logged-in user: the cookie from signup is kept by the test client."""
-    r = anon.post("/api/auth/signup", json={"name": "Test User", "email": "test@example.com", "password": "correct horse"})
-    assert r.status_code == 201
-    return anon
+def unauthenticated_client():
+    with TestClient(main.app) as c:
+        yield c

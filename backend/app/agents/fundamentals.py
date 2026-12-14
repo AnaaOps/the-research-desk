@@ -11,8 +11,8 @@ Yahoo's `.info` call has no timeout of its own and is the slowest, flakiest call
   `rejected` with a reason. Nothing is guessed, defaulted to zero or silently skipped.
 * Error text shown to the user is fixed wording. Raw exceptions go to the server log only.
 
-Outcome: status "ok" (all fields), "partial" (some fields) or "failed" (none), plus a reason code:
-timeout, no_data, malformed, upstream_error, busy.
+Outcome: status "success" (all fields), "partial" (some fields), or "timeout" / "error" (none), plus a reason
+code: timeout, no_data, malformed, upstream_error, busy.
 """
 import logging
 import math
@@ -160,7 +160,7 @@ def _start(ticker: str, provider: Provider, fresh: bool = False) -> Tuple[Future
 # --- the agent ---------------------------------------------------------------------------------------------
 
 def _failed(reason: str, message: str, attempts: int, started: float) -> AgentResult:
-    return AgentResult(agent="fundamentals", ok=False, status="failed", errors=[message], summary={
+    return AgentResult(agent="fundamentals", ok=False, status="timeout" if reason == "timeout" else "error", errors=[message], summary={
         "reason": reason, "fields": {}, "missing": [f[0] for f in FIELDS], "rejected": [],
         "attempts": attempts, "elapsed_ms": round((time.monotonic() - started) * 1000)})
 
@@ -208,7 +208,7 @@ def run_fundamentals(ticker: str, provider: Optional[Provider] = None, sleep: Ca
 
 def _build(ticker: str, fields: dict, missing: list, rejected: list, attempts: int, started: float) -> AgentResult:
     absent = len(missing) + len(rejected)
-    status = "partial" if absent else "ok"
+    status = "partial" if absent else "success"
     return AgentResult(
         agent="fundamentals", ok=True, status=status,
         summary={"reason": None, "fields": fields, "missing": missing, "rejected": rejected,

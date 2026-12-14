@@ -75,7 +75,7 @@ def test_non_dict_is_malformed():
 
 def test_success():
     r = run_fundamentals("AAPL", provider=lambda t: FULL, sleep=no_sleep)
-    assert (r.ok, r.status) == (True, "ok") and r.summary["attempts"] == 1 and r.errors == []
+    assert (r.ok, r.status) == (True, "success") and r.summary["attempts"] == 1 and r.errors == []
     assert r.sources[0].name.startswith("Yahoo Finance")
 
 
@@ -91,7 +91,7 @@ def test_partial_is_ok_but_marked():
 def test_nothing_usable_fails_without_retry(payload, reason):
     calls = []
     r = run_fundamentals("ZZZY", provider=lambda t: calls.append(1) or payload, sleep=no_sleep)
-    assert (r.ok, r.status, r.summary["reason"]) == (False, "failed", reason)
+    assert (r.ok, r.status, r.summary["reason"]) == (False, "timeout" if reason == "timeout" else "error", reason)
     assert len(calls) == 1 and r.summary["fields"] == {}
 
 
@@ -108,14 +108,14 @@ def test_timeout_then_retry_succeeds():
     sleeps = []
     r = run_fundamentals("AAPL", provider=provider, sleep=sleeps.append)
     gate.set()
-    assert r.status == "ok" and sleeps == [settings.fundamentals_backoff_seconds]
+    assert r.status == "success" and sleeps == [settings.fundamentals_backoff_seconds]
 
 
 def test_timeout_on_every_attempt_fails_with_clear_message():
     gate = threading.Event()
     r = run_fundamentals("AAPL", provider=lambda t: gate.wait(5), sleep=no_sleep)
     gate.set()
-    assert (r.ok, r.status, r.summary["reason"], r.summary["attempts"]) == (False, "failed", "timeout", 2)
+    assert (r.ok, r.status, r.summary["reason"], r.summary["attempts"]) == (False, "timeout", "timeout", 2)
     assert r.errors == ["Yahoo Finance did not answer within 0.1 seconds (2 attempts)."]
 
 
@@ -155,7 +155,7 @@ def test_same_ticker_shares_one_yahoo_call():
     gate.set()
     for t in threads:
         t.join()
-    assert len(calls) == 1 and [r.status for r in results] == ["ok"] * 4
+    assert len(calls) == 1 and [r.status for r in results] == ["success"] * 4
 
 
 def test_other_tickers_are_not_blocked_by_a_hung_one():
@@ -172,7 +172,7 @@ def test_other_tickers_are_not_blocked_by_a_hung_one():
     fast["r"] = run_fundamentals("AAPL", provider=provider, sleep=no_sleep)
     a.join()
     gate.set()
-    assert fast["r"].status == "ok" and slow["r"].summary["reason"] == "timeout"
+    assert fast["r"].status == "success" and slow["r"].summary["reason"] == "timeout"
 
 
 def test_over_capacity_fails_fast_as_busy(monkeypatch):
@@ -196,4 +196,4 @@ def test_slot_is_released_after_a_hung_call_finishes():
     run_fundamentals("A", provider=lambda t: gate.wait(5), sleep=no_sleep)      # times out, call still running
     gate.set()
     time.sleep(0.05)
-    assert run_fundamentals("A", provider=lambda t: FULL, sleep=no_sleep).status == "ok"
+    assert run_fundamentals("A", provider=lambda t: FULL, sleep=no_sleep).status == "success"

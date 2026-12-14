@@ -21,6 +21,7 @@ MAX_REWRITES = 1
 class State(TypedDict, total=False):
     job_id: str
     ticker: str
+    simulate_market_timeout: bool
     market: AgentResult
     news: AgentResult
     macro: AgentResult
@@ -63,19 +64,30 @@ def _agent_node(name, fn):
     return node
 
 
+def market_node(state: State):
+    """Market variant carries only an explicit, request-scoped development simulation flag."""
+    _mark(state["job_id"], "market", "running", "collecting")
+    if state.get("simulate_market_timeout", False):
+        res = run_market(state["ticker"], simulate_timeout=True)
+    else:
+        res = run_market(state["ticker"])
+    _mark(state["job_id"], "market", "done" if res.ok else "failed")
+    return {"market": res}
+
+
 def fundamentals_node(state: State):
     _mark(state["job_id"], "fundamentals", "running", "collecting")
     try:
         res = run_fundamentals(state["ticker"])
     except Exception:      # the agent should never raise; if it does, the rest of the report still goes ahead
-        res = AgentResult(agent="fundamentals", ok=False, status="failed",
+        res = AgentResult(agent="fundamentals", ok=False, status="error",
                           errors=["Fundamentals could not be loaded."], summary={"reason": "upstream_error"})
     out = {"fundamentals": res}
     if res.status == "partial":
         s = res.summary
         names = [LABELS[x] for x in s["missing"]] + [LABELS[r["field"]] for r in s["rejected"]]
         out["warnings"] = [f"Fundamentals are incomplete: Yahoo Finance gave no usable value for {', '.join(names)}."]
-    state_name = {"ok": "done", "partial": "partial", "failed": "failed"}[res.status]
+    state_name = "done" if res.status == "success" else ("partial" if res.status == "partial" else "failed")
     _mark(state["job_id"], "fundamentals", state_name, detail=res.summary.get("reason"))
     return out
 
@@ -95,6 +107,9 @@ def verify_node(state: State):
     _mark(state["job_id"], "verify", "running", "analysing")
     res = _results(state)
     rewrites, earlier = state.get("rewrites", 0), state.get("feedback") or []
+    if not res["market"].ok and not res["news"].ok:      # no company data: there is nothing to check against
+        _mark(state["job_id"], "verify", "done")
+        return {"verification": Verification(status="skipped")}
     issues = check_memo(state["memo"], res)
     if issues is None:                                   # template memo: nothing to check
         result = Verification(status="skipped")
@@ -111,7 +126,7 @@ def verify_node(state: State):
 
 def build_graph():
     g = StateGraph(State)
-    g.add_node("market", _agent_node("market", run_market))
+    g.add_node("market", market_node)
     g.add_node("news", _agent_node("news", run_news))
     g.add_node("macro", _agent_node("macro", run_macro))
     g.add_node("fundamentals", fundamentals_node)

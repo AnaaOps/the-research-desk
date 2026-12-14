@@ -21,8 +21,8 @@ def patch_quotes(monkeypatch):
     monkeypatch.setattr(markets, "_yahoo_quote", fake)
 
 
-def test_overview_is_public_and_lists_all_indices(anon):
-    data = anon.get("/api/market/overview").json()
+def test_overview_is_public_and_lists_all_indices(unauthenticated_client):
+    data = unauthenticated_client.get("/api/market/overview").json()
     assert [d["name"] for d in data] == ["S&P 500", "Nasdaq", "Dow Jones", "Nifty 50", "Sensex"]
     assert data[0]["price"] == 110.0 and data[0]["change"] == 10.0 and data[0]["change_pct"] == 10.0
 
@@ -46,9 +46,9 @@ def test_slow_quote_times_out_without_blocking(monkeypatch):
     assert q["SLOW"]["price"] is None
 
 
-def test_watchlist_requires_login(anon):
-    assert anon.get("/api/watchlist").status_code == 401
-    assert anon.post("/api/watchlist", json={"ticker": "AAPL"}).status_code == 401
+def test_watchlist_requires_login(unauthenticated_client):
+    assert unauthenticated_client.get("/api/watchlist").status_code == 401
+    assert unauthenticated_client.post("/api/watchlist", json={"ticker": "AAPL"}).status_code == 401
 
 
 def test_watchlist_add_list_remove(client):
@@ -80,6 +80,8 @@ def test_watchlists_are_private(client):
     from fastapi.testclient import TestClient
     from app import main
     client.post("/api/watchlist", json={"ticker": "AAPL"})
-    other = TestClient(main.app)
-    other.post("/api/auth/signup", json={"name": "B", "email": "b@example.com", "password": "password123"})
-    assert other.get("/api/watchlist").json() == []
+    with TestClient(main.app) as other:
+        token = other.get("/api/auth/csrf").json()["csrf_token"]
+        other.post("/api/auth/signup", headers={"X-CSRF-Token": token},
+                   json={"name": "B", "email": "b@example.com", "password": "another long password"})
+        assert other.get("/api/watchlist").json() == []

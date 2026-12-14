@@ -1,7 +1,8 @@
 from datetime import datetime, timezone
+import re
 from typing import Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 def now_iso() -> str:
@@ -20,12 +21,18 @@ class Source(BaseModel):
 
 class AgentResult(BaseModel):
     agent: Literal["market", "news", "macro", "fundamentals"]
+    status: Literal["success", "partial", "timeout", "error"] = "success"
     ok: bool = True
     summary: dict = Field(default_factory=dict)          # structured findings
     sources: List[Source] = Field(default_factory=list)
     errors: List[str] = Field(default_factory=list)      # shown to the user, never hidden
     used_fallback: bool = False                          # True if the primary source failed
-    status: Literal["ok", "partial", "failed"] = "ok"    # partial: usable but some fields are missing
+
+    @model_validator(mode="after")
+    def align_failed_status(self):
+        if not self.ok and self.status == "success":
+            self.status = "error"
+        return self
 
 
 class Reliability(BaseModel):
@@ -65,6 +72,57 @@ class Event(BaseModel):
 
 class ResearchRequest(BaseModel):
     ticker: str = Field(max_length=20)
+    simulate_market_timeout: bool = False
+
+
+_EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s.]+(?:\.[^@\s.]+)+$")
+
+
+class SignupRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    email: str = Field(max_length=254)
+    password: str = Field(min_length=12, max_length=128)
+
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value or any(ord(char) < 32 for char in value):
+            raise ValueError("Name must contain printable characters.")
+        return value
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        value = value.strip().casefold()
+        if len(value) > 254 or not _EMAIL.fullmatch(value):
+            raise ValueError("Enter a valid email address.")
+        return value
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(max_length=254)
+    password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        value = value.strip().casefold()
+        if len(value) > 254 or not _EMAIL.fullmatch(value):
+            raise ValueError("Enter a valid email address.")
+        return value
+
+
+class UserResponse(BaseModel):
+    id: str
+    name: str
+    email: str
+    created_at: str
+    role: Literal["user", "admin"] = "user"
+
+
+class CsrfResponse(BaseModel):
+    csrf_token: str
 
 
 class JobStatus(BaseModel):
@@ -81,6 +139,7 @@ class JobStatus(BaseModel):
     errors: List[str] = Field(default_factory=list)
     warnings: List[str] = Field(default_factory=list)      # usable but degraded data (partial fundamentals)
     events: List[Event] = Field(default_factory=list)
+    market_status: Optional[Literal["success", "partial", "timeout", "error"]] = None
 
 
 class HistoryItem(BaseModel):
@@ -91,16 +150,23 @@ class HistoryItem(BaseModel):
     written_by: Optional[str] = None
 
 
-class Credentials(BaseModel):
-    email: str = Field(max_length=254)
-    password: str = Field(max_length=128)
+class AdminStatsResponse(BaseModel):
+    total_users: int
+    total_reports: int
 
 
-class SignupRequest(Credentials):
-    name: str = Field(max_length=60)
-
-
-class User(BaseModel):
-    id: int
-    email: str
+class AdminUserItem(BaseModel):
+    id: str
     name: str
+    email: str
+    role: Literal["user", "admin"]
+    created_at: str
+    report_count: int
+
+
+class AdminUsersResponse(BaseModel):
+    users: List[AdminUserItem]
+    page: int
+    page_size: int
+    total: int
+    total_pages: int

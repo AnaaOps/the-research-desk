@@ -27,7 +27,7 @@ SYSTEM = (
 def find_disagreements(res: Dict[str, AgentResult]) -> List[str]:
     """Rule-based check, so a conflict is reported even if the LLM misses it."""
     m, n = res["market"], res["news"]
-    if not (m.ok and n.ok):
+    if not (m.ok and n.ok and "change_6m_pct" in m.summary and "overall_tone" in n.summary):
         return []
     tone, change = n.summary["overall_tone"], m.summary["change_6m_pct"]
     if tone == "positive" and change < 0:
@@ -44,11 +44,17 @@ def _template(ticker: str, res: Dict[str, AgentResult]) -> Memo:
     if m.ok:
         s = m.summary
         cur = f" {s['currency']}" if s.get("currency") else ""
-        market = (f"{ticker} last closed at {s['last_close']}{cur}, a change of {s['change_6m_pct']}% over "
-                  f"6 months, and is trading {s['trend']}. The 6-month range was {s['low_6m']} to {s['high_6m']}.")
-        if s["change_6m_pct"] < 0:
+        parts = [f"{ticker} last closed at {s['last_close']}{cur}."]
+        if s.get("change_6m_pct") is not None:
+            parts.append(f"Its 6-month change was {s['change_6m_pct']}%.")
+        if s.get("trend"):
+            parts.append(f"It is trading {s['trend']}.")
+        if s.get("low_6m") is not None and s.get("high_6m") is not None:
+            parts.append(f"The range in the returned history was {s['low_6m']} to {s['high_6m']}.")
+        market = " ".join(parts)
+        if s.get("change_6m_pct") is not None and s["change_6m_pct"] < 0:
             risks.append("The price has fallen over the last 6 months.")
-        if s.get("volatility_annual_pct", 0) > 35:
+        if s.get("volatility_annual_pct") is not None and s["volatility_annual_pct"] > 35:
             risks.append(f"Price swings are large (annualised volatility {s['volatility_annual_pct']}%).")
     else:
         market = "Market data unavailable."
@@ -74,7 +80,7 @@ def _template(ticker: str, res: Dict[str, AgentResult]) -> Memo:
         economy = "Macro data unavailable."
     risks.append("Data may be delayed or incomplete.")
     f = res.get("fundamentals")
-    if f is not None and f.status == "failed":
+    if f is not None and not f.ok:
         market += " Company fundamentals (P/E, market cap and similar) could not be loaded."
     elif f is not None:
         v = f.summary["fields"]
@@ -100,7 +106,7 @@ def evidence_for(res: Dict[str, AgentResult]) -> dict:
         if "headlines" in summary:
             summary["headlines"] = [{k: h[k] for k in ("title", "published", "sentiment")}
                                     for h in summary["headlines"]]
-        out[name] = {"ok": r.ok, "findings": summary, "errors": r.errors}
+        out[name] = {"ok": r.ok, "status": r.status, "findings": summary, "errors": r.errors}
     return out
 
 

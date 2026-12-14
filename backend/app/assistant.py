@@ -41,8 +41,7 @@ SYSTEM = (
 
     "If the report does not contain the answer, say so plainly and name "
     "the closest tab (Overview, Research Memo, News, Sources or Reliability). "
-    "If data is marked unavailable or an agent failed, say that. Fundamentals can be partial: fields listed as "
-    "missing or rejected are not available, so never estimate them. "
+    "If data is marked unavailable or an agent failed, say that. "
 
     "Do not give buy, sell or hold advice, price targets or predictions. "
     "If asked, explain that this site only describes the evidence and "

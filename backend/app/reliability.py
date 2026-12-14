@@ -24,15 +24,15 @@ def _age_days(s: Optional[str]) -> Optional[float]:
 
 def score(res: Dict[str, AgentResult]) -> Reliability:
     notes = []
-    # completeness: share of agents that returned data. A partial agent counts as half.
+    # completeness: share of agents that returned data
     ok = [a for a in res.values() if a.ok]
-    weight = sum(0.5 if a.status == "partial" else 1 for a in ok)
+    weight = sum(0.5 if a.status == "partial" else 1 for a in ok)    # a partial agent counts as half
     completeness = round(weight / len(res) * 100)
     for a in res.values():
         if not a.ok:
             notes.append(f"{a.agent} agent failed: {'; '.join(a.errors)}")
         elif a.status == "partial":
-            notes.append(f"{a.agent}: only some fields were available.")
+            notes.append(f"{a.agent} agent returned partial evidence.")
 
     # freshness: per-agent penalty by age of data (macro is monthly and published late, so tolerate more)
     fresh = []
@@ -58,9 +58,11 @@ def score(res: Dict[str, AgentResult]) -> Reliability:
     # consistency: start at 100, deduct for conflicts
     consistency = 100
     m, n = res.get("market"), res.get("news")
-    if m and n and m.ok and n.ok and "overall_tone" in n.summary and "change_6m_pct" in m.summary:
-        if (n.summary["overall_tone"] == "positive" and m.summary["change_6m_pct"] < 0) or \
-           (n.summary["overall_tone"] == "negative" and m.summary["change_6m_pct"] > 0):
+    if m and n and m.ok and n.ok:
+        if ("overall_tone" in n.summary and "change_6m_pct" in m.summary and
+            m.summary["change_6m_pct"] is not None and
+            ((n.summary["overall_tone"] == "positive" and m.summary["change_6m_pct"] < 0) or
+             (n.summary["overall_tone"] == "negative" and m.summary["change_6m_pct"] > 0))):
             consistency -= 30
             notes.append("News tone and price trend disagree.")
 
